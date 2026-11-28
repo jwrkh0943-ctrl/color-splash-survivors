@@ -655,13 +655,74 @@ html, body {
   color: var(--navy);
 }
 
-.weapon-slots { display: flex; gap: 5px; flex-wrap: wrap; }
-.w-slot {
-  background: rgba(255,255,255,0.92);
-  border: 2px solid var(--navy);
-  border-radius: 10px;
+.vs-equip-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+.vs-slot-row {
+  display: flex;
+  gap: 4px;
+}
+.vs-slot {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 2px solid #cbd5e1;
+  box-shadow: 0 2px 0 rgba(15, 23, 42, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+.vs-slot.passive {
+  background: rgba(30, 27, 75, 0.76);
+  border-color: #93c5fd;
+}
+.vs-slot.empty {
+  background: rgba(15, 23, 42, 0.34);
+  border: 1.5px dashed rgba(255, 255, 255, 0.45);
+  box-shadow: none;
+}
+.vs-slot.evolved {
+  border-color: #ffd400;
+  background: linear-gradient(135deg, #92400e, #b45309);
+  box-shadow: 0 0 8px rgba(255, 212, 0, 0.75);
+}
+.vs-slot-lv {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  background: #1e1b4b;
+  color: #fff;
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 5px;
+  border: 1.5px solid #fff;
+}
+.vs-slot.evolved .vs-slot-lv {
+  background: #ffd400;
+  color: #1e1b4b;
+  border-color: #1e1b4b;
+}
+.choice-pair-badge {
+  display: inline-block;
+  margin-top: 4px;
   padding: 2px 7px;
-  font-size: 12px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: #fef3c7;
+  border: 1.5px solid #f59e0b;
+  color: #92400e;
+}
+.choice-pair-badge.ready {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #15803d;
 }
 
 .boss-bar {
