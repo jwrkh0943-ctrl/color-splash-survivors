@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=7" />
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
 </head>
 <body>
@@ -44,56 +44,67 @@
           <span class="prof-name">아뜰리에 대장</span>
         </div>
         <div class="currency-group">
-          <div class="pill pill-gold"><span>🪙</span><b id="val-coins">0</b></div>
-          <div class="pill pill-gem"><span>💎</span><b id="val-gems">350</b></div>
+          <div class="pill pill-gold">
+            <svg class="ui-svg-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffd400" stroke="#1e1b4b" stroke-width="2.5"/><circle cx="12" cy="12" r="6" fill="#f59e0b"/><text x="12" y="15.5" text-anchor="middle" font-size="10" font-weight="900" fill="#fffbeb">C</text></svg>
+            <b id="val-coins">0</b>
+          </div>
+          <div class="pill pill-gem">
+            <svg class="ui-svg-sm" viewBox="0 0 24 24"><polygon points="12,2 22,9 12,22 2,9" fill="#38bdf8" stroke="#1e1b4b" stroke-width="2.2"/><polygon points="12,2 17,9 12,22 7,9" fill="#bae6fd" opacity="0.6"/></svg>
+            <b id="val-gems">350</b>
+          </div>
         </div>
       </div>
 
       <!-- 좌측 뱀서라이크 컨텐츠 퀵 메뉴 -->
       <div class="side-left">
-        <button class="quick-btn" data-tab="quest">
-          <span>📜</span><small>퀘스트</small>
+        <button class="quick-btn q-quest" data-tab="quest">
+          <svg class="ui-svg" viewBox="0 0 32 32"><rect x="6" y="4" width="20" height="24" rx="4" fill="#fef3c7" stroke="#1e1b4b" stroke-width="2.5"/><path d="M10 11h12M10 17h12M10 23h7" stroke="#b45309" stroke-width="2.5" stroke-linecap="round"/></svg>
+          <small>퀘스트</small>
           <i class="red-dot hidden" id="quest-dot"></i>
         </button>
-        <button class="quick-btn" data-tab="codex">
-          <span>📖</span><small>도감</small>
+        <button class="quick-btn q-codex" data-tab="codex">
+          <svg class="ui-svg" viewBox="0 0 32 32"><rect x="6" y="5" width="20" height="22" rx="3" fill="#34d399" stroke="#1e1b4b" stroke-width="2.5"/><rect x="9" y="5" width="4" height="22" fill="#059669"/><circle cx="19" cy="14" r="4" fill="#fef08a" stroke="#1e1b4b" stroke-width="2"/></svg>
+          <small>도감</small>
         </button>
-        <button class="quick-btn" data-tab="secret">
-          <span>🔮</span><small>비밀</small>
+        <button class="quick-btn q-secret" data-tab="secret">
+          <svg class="ui-svg" viewBox="0 0 32 32"><circle cx="16" cy="15" r="10" fill="#a855f7" stroke="#1e1b4b" stroke-width="2.5"/><circle cx="13" cy="12" r="3" fill="#f3e8ff" opacity="0.8"/><rect x="10" y="24" width="12" height="4" rx="2" fill="#ffd400" stroke="#1e1b4b" stroke-width="2"/></svg>
+          <small>비밀</small>
         </button>
       </div>
 
       <!-- 우측 퀵 이벤트 & 혜자 과금 배너 -->
       <div class="side-quick">
-        <button class="quick-btn" id="btn-quick-daily">
-          <span>🎁</span><small>출석</small>
+        <button class="quick-btn q-daily" id="btn-quick-daily">
+          <svg class="ui-svg" viewBox="0 0 32 32"><rect x="5" y="12" width="22" height="15" rx="3" fill="#fb7185" stroke="#1e1b4b" stroke-width="2.5"/><rect x="4" y="8" width="24" height="6" rx="2" fill="#f43f5e" stroke="#1e1b4b" stroke-width="2.5"/><rect x="14" y="8" width="4" height="19" fill="#ffd400"/></svg>
+          <small>출석</small>
         </button>
         <button class="quick-btn quick-hot" data-tab="shop">
-          <span>🔥</span><small>첫충3배</small>
+          <svg class="ui-svg" viewBox="0 0 32 32"><path d="M16 3c2 5 8 7 8 14a8 8 0 1 1-16 0c0-4 3-7 5-9 0 3 2 4 3 4 0-3 0-6 0-9z" fill="#fde047" stroke="#1e1b4b" stroke-width="2.3"/></svg>
+          <small>첫충3배</small>
         </button>
         <button class="quick-btn quick-vip" data-tab="vip">
-          <span>👑</span><small>VIP특권</small>
+          <svg class="ui-svg" viewBox="0 0 32 32"><path d="M4 23L7 10l6 5 3-8 3 8 6-5 3 13z" fill="#ffd400" stroke="#1e1b4b" stroke-width="2.5" stroke-linejoin="round"/><rect x="5" y="23" width="22" height="4" rx="2" fill="#f59e0b" stroke="#1e1b4b" stroke-width="2"/></svg>
+          <small>VIP특권</small>
         </button>
       </div>
 
       <!-- 중앙 캐릭터 쇼케이스 -->
       <div class="lobby-stage">
+        <div class="stage-sunburst"></div>
         <div class="stage-glow"></div>
         <div class="rarity-tag" id="hero-rarity">COMMON</div>
         <h1 class="hero-name" id="hero-name">피피 (토끼 화가)</h1>
         <p class="hero-passive" id="hero-passive">기본 무기: 🔨 대왕 뿅망치 · 색칠 범위 +15%</p>
 
         <div class="hero-carousel">
-          <button class="nav-arrow" id="btn-prev-hero">◀</button>
-          <div class="hero-preview-wrap">
+          <div class="hero-preview-wrap" id="hero-tap-area" style="cursor:pointer;">
+            <div class="hero-platform"></div>
             <img id="hero-preview-img" src="assets/chars/hero_pipi.png" alt="Hero" />
-            <div class="hero-shadow"></div>
           </div>
-          <button class="nav-arrow" id="btn-next-hero">▶</button>
         </div>
 
         <div class="hero-action-row">
-          <button class="btn-cartoon btn-blue" id="btn-select-hero">출전 중 ✓</button>
+          <button class="btn-cartoon btn-blue" id="btn-hero-list">🦸 캐릭터 선택 (8종)</button>
           <button class="btn-cartoon btn-yellow" id="btn-upgrade-hero">강화 Lv.1 (🪙 100)</button>
         </div>
 
@@ -111,30 +122,30 @@
         </button>
 
         <button class="btn-play" id="btn-play">
-          <span class="play-icon">⚔️</span>
-          <span class="play-text">컬러 배틀 시작!</span>
+          <svg class="play-svg" viewBox="0 0 28 28"><polygon points="6,4 24,14 6,24" fill="#fff" stroke="#1e1b4b" stroke-width="2.5" stroke-linejoin="round"/></svg>
+          <span class="play-text">BATTLE START</span>
         </button>
 
         <div class="dock-nav">
-          <button class="dock-btn" data-tab="gacha">
-            <span class="dock-ico">🎁</span>
+          <button class="dock-btn d-gacha" data-tab="gacha">
+            <svg class="dock-svg" viewBox="0 0 32 32"><rect x="5" y="11" width="22" height="16" rx="3" fill="#ffd400" stroke="#1e1b4b" stroke-width="2.5"/><rect x="4" y="7" width="24" height="6" rx="2" fill="#f59e0b" stroke="#1e1b4b" stroke-width="2.5"/><circle cx="16" cy="18" r="3.5" fill="#ff4d8d" stroke="#1e1b4b" stroke-width="2"/></svg>
             <span>뽑기</span>
             <em class="badge-hot">S급!</em>
           </button>
-          <button class="dock-btn" data-tab="shop">
-            <span class="dock-ico">💎</span>
+          <button class="dock-btn d-shop" data-tab="shop">
+            <svg class="dock-svg" viewBox="0 0 32 32"><polygon points="16,4 28,12 16,28 4,12" fill="#38bdf8" stroke="#1e1b4b" stroke-width="2.5"/><polygon points="16,4 21,12 16,28 11,12" fill="#bae6fd" opacity="0.65"/></svg>
             <span>상점</span>
             <em class="badge-hot badge-pink">+400%</em>
           </button>
-          <button class="dock-btn" data-tab="upgrade">
-            <span class="dock-ico">⚡</span>
+          <button class="dock-btn d-upg" data-tab="upgrade">
+            <svg class="dock-svg" viewBox="0 0 32 32"><polygon points="18,3 7,18 15,18 13,29 25,14 17,14" fill="#fde047" stroke="#1e1b4b" stroke-width="2.4" stroke-linejoin="round"/></svg>
             <span>성장</span>
           </button>
-          <button class="dock-btn" data-tab="pass">
-            <span class="dock-ico">🎫</span>
+          <button class="dock-btn d-pass" data-tab="pass">
+            <svg class="dock-svg" viewBox="0 0 32 32"><rect x="4" y="8" width="24" height="16" rx="4" fill="#34d399" stroke="#1e1b4b" stroke-width="2.5"/><polygon points="16,11 18,15 22,15 19,18 20,22 16,19 12,22 13,18 10,15 14,15" fill="#fef08a"/></svg>
             <span>패스</span>
           </button>
-          <button class="dock-btn" id="btn-sound-toggle">
+          <button class="dock-btn d-snd" id="btn-sound-toggle">
             <span class="dock-ico" id="sound-ico">🔊</span>
             <span>사운드</span>
           </button>
@@ -233,8 +244,8 @@
     </div>
   </div>
 
-  <script src="src/audio.js?v=5"></script>
-  <script src="src/data.js?v=5"></script>
-  <script src="src/game.js?v=5"></script>
+  <script src="src/audio.js?v=7"></script>
+  <script src="src/data.js?v=7"></script>
+  <script src="src/game.js?v=7"></script>
 </body>
 </html>

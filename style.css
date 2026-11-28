@@ -195,13 +195,19 @@ html, body {
   gap: 8px;
 }
 
+.ui-svg-sm { width: 18px; height: 18px; flex-shrink: 0; }
+.ui-svg { width: 26px; height: 26px; filter: drop-shadow(0 2px 0 rgba(0,0,0,0.25)); }
+.dock-svg { width: 24px; height: 24px; filter: drop-shadow(0 2px 0 rgba(0,0,0,0.25)); }
+.play-svg { width: 22px; height: 22px; }
+
 .profile-pill {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(255,255,255,0.94);
-  border: 3px solid var(--navy);
-  box-shadow: 0 4px 0 var(--navy);
+  background: linear-gradient(180deg, #1e1b4b, #312e81);
+  color: #fff;
+  border: 2.5px solid #ffd400;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.25), 0 4px 0 #0f0c29;
   border-radius: 999px;
   padding: 4px 11px 4px 5px;
   font-size: 13px;
@@ -293,6 +299,23 @@ html, body {
   margin: auto 0;
 }
 
+.stage-sunburst {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  top: 25px;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0.22) 0deg 15deg, transparent 15deg 30deg);
+  border-radius: 50%;
+  mask-image: radial-gradient(circle, rgba(0,0,0,0.9) 25%, transparent 70%);
+  -webkit-mask-image: radial-gradient(circle, rgba(0,0,0,0.9) 25%, transparent 70%);
+  animation: spinSun 18s linear infinite;
+  z-index: -2;
+}
+@keyframes spinSun {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .stage-glow {
   position: absolute;
   width: 240px;
@@ -323,18 +346,20 @@ html, body {
 .hero-name {
   margin: 2px 0;
   font-size: 26px;
-  color: var(--navy);
-  text-shadow: 0 2px 0 #fff, 0 0 12px rgba(255,255,255,0.9);
+  color: #fff;
+  -webkit-text-stroke: 1.5px var(--navy);
+  text-shadow: 0 3px 0 var(--navy), 0 6px 14px rgba(0,0,0,0.45);
 }
 
 .hero-passive {
   margin: 0 0 8px;
-  font-size: 13px;
-  color: var(--navy);
-  background: rgba(255,255,255,0.88);
-  padding: 4px 12px;
+  font-size: 12px;
+  color: #fef08a;
+  background: rgba(20, 16, 56, 0.84);
+  padding: 5px 13px;
   border-radius: 999px;
-  border: 2px solid var(--navy);
+  border: 2px solid rgba(255, 212, 0, 0.75);
+  box-shadow: 0 3px 0 #0f0c29;
 }
 
 .hero-carousel {
@@ -380,13 +405,15 @@ html, body {
   50% { transform: translateY(-9px) scale(1.03); }
 }
 
-.hero-shadow {
+.hero-platform {
   position: absolute;
-  bottom: 8px;
-  width: 105px;
-  height: 18px;
-  background: rgba(30,27,75,0.24);
+  bottom: 4px;
+  width: 142px;
+  height: 30px;
+  background: radial-gradient(ellipse at center, #ffd400 0%, #a855f7 65%, #1e1b4b 100%);
+  border: 3px solid var(--navy);
   border-radius: 50%;
+  box-shadow: 0 6px 0 #0f0c29, 0 0 20px rgba(255,212,0,0.65);
   z-index: -1;
 }
 
@@ -395,7 +422,7 @@ html, body {
 .btn-cartoon {
   border: 3px solid var(--navy);
   border-radius: 14px;
-  box-shadow: 0 4px 0 var(--navy);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.45), 0 4px 0 var(--navy);
   padding: 9px 14px;
   font-family: inherit;
   font-size: 14px;
@@ -404,20 +431,20 @@ html, body {
   background: #fff;
 }
 .btn-cartoon:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--navy); }
-.btn-blue { background: #38bdf8; color: #fff; text-shadow: 0 1px 0 var(--navy); }
-.btn-yellow { background: var(--yellow); }
-.btn-pink { background: var(--pink); color: #fff; text-shadow: 0 1px 0 var(--navy); }
-.btn-mint { background: var(--mint); color: var(--navy); }
+.btn-blue { background: linear-gradient(180deg, #38bdf8, #0284c7); color: #fff; text-shadow: 0 1px 0 var(--navy); }
+.btn-yellow { background: linear-gradient(180deg, #ffe44d, #f59e0b); }
+.btn-pink { background: linear-gradient(180deg, #ff6b9d, #ff2a78); color: #fff; text-shadow: 0 1px 0 var(--navy); }
+.btn-mint { background: linear-gradient(180deg, #34d399, #059669); color: #fff; text-shadow: 0 1px 0 var(--navy); }
 
 .best-record {
   display: flex;
   gap: 14px;
-  font-size: 13px;
-  color: var(--navy);
-  background: rgba(255,255,255,0.85);
-  padding: 4px 12px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(20, 16, 56, 0.8);
+  padding: 4px 13px;
   border-radius: 999px;
-  border: 2px solid var(--navy);
+  border: 2px solid rgba(255,255,255,0.28);
 }
 
 /* 하단 도크 (상용 게임 바 스타일) */
@@ -460,6 +487,8 @@ html, body {
 .badge-pink { background: #ff4d8d; color: #fff; }
 
 .btn-play {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   padding: 14px;
   border-radius: 18px;
@@ -468,6 +497,7 @@ html, body {
   color: #fff;
   font-family: inherit;
   font-size: 22px;
+  letter-spacing: 1px;
   box-shadow: inset 0 3px 0 rgba(255,255,255,0.45), 0 5px 0 var(--navy), 0 8px 20px rgba(255,42,120,0.45);
   cursor: pointer;
   display: flex;
@@ -475,6 +505,19 @@ html, body {
   justify-content: center;
   gap: 10px;
   text-shadow: 0 2px 0 var(--navy);
+}
+.btn-play::after {
+  content: '';
+  position: absolute;
+  top: 0; left: -60%;
+  width: 40%; height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+  transform: skewX(-20deg);
+  animation: shineSweep 2.6s infinite;
+}
+@keyframes shineSweep {
+  0% { left: -60%; }
+  45%, 100% { left: 130%; }
 }
 .btn-play:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--navy); }
 
@@ -488,8 +531,8 @@ html, body {
   position: relative;
   border: 2.5px solid var(--navy);
   border-radius: 14px;
-  background: linear-gradient(180deg, #ffffff, #e2e8f0);
-  box-shadow: inset 0 2px 0 #fff, 0 4px 0 #0f0c29;
+  background: linear-gradient(180deg, #334155, #1e293b);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.28), 0 4px 0 #0f0c29;
   padding: 6px 2px;
   display: flex;
   flex-direction: column;
@@ -497,9 +540,14 @@ html, body {
   gap: 2px;
   font-family: inherit;
   font-size: 11px;
-  color: var(--navy);
+  color: #fff;
+  text-shadow: 0 1px 0 #000;
   cursor: pointer;
 }
+.dock-btn.d-gacha { background: linear-gradient(180deg, #a855f7, #7e22ce); }
+.dock-btn.d-shop { background: linear-gradient(180deg, #0ea5e9, #0369a1); }
+.dock-btn.d-upg { background: linear-gradient(180deg, #f59e0b, #b45309); }
+.dock-btn.d-pass { background: linear-gradient(180deg, #10b981, #047857); }
 .dock-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #0f0c29; }
 .dock-ico { font-size: 19px; }
 
