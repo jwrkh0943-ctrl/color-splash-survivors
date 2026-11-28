@@ -8,12 +8,12 @@ window.SoundFX = (() => {
 
   const TRACKS = {
     main: 'assets/audio/bgm_main.mp3',
-    meadow: 'assets/audio/bgm_meadow.ogg',
+    meadow: 'assets/audio/bgm_meadow.mp3',
     beach: 'assets/audio/bgm_beach.mp3',
     candy: 'assets/audio/bgm_candy.mp3',
     cosmos: 'assets/audio/bgm_cosmos.mp3',
-    snow: 'assets/audio/bgm_snow.mp3',
-    castle: 'assets/audio/bgm_castle.mp3',
+    snow: 'assets/audio/bgm_snow.ogg',
+    castle: 'assets/audio/bgm_castle.ogg',
   };
 
   const ensureCtx = () => {

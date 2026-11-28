@@ -644,16 +644,18 @@
       this.greedMult = (1 + (this.save.upgrades.greed || 0) * 0.15) * this.stage.rewardMult * (this.save.vipActive ? 2.0 : 1.0) * boostGreed;
       this.noHitTime = 0;
 
-      // 고화질 스테이지 지형 타일 + 실시간 페인트 RenderTexture
+      // 고화질 심리스 스테이지 지형 타일 + 2.5D 월드 오브젝트 + 환경 파티클 + 실시간 페인트 RenderTexture
       this.physics.world.setBounds(0, 0, WORLD, WORLD);
       const tileKey = `tile_${this.stage.id}`;
       const bgTile = this.add.tileSprite(WORLD / 2, WORLD / 2, WORLD, WORLD, tileKey);
-      bgTile.setTileScale(0.75, 0.75);
+      bgTile.setTileScale(1.0, 1.0);
       // 맵 외곽 경계 프레임
       const border = this.add.graphics().setDepth(2);
-      border.lineStyle(10, 0x1e1b4b, 0.45);
-      border.strokeRect(5, 5, WORLD - 10, WORLD - 10);
+      border.lineStyle(12, 0x1e1b4b, 0.5);
+      border.strokeRect(6, 6, WORLD - 12, WORLD - 12);
       this.paintRT = this.add.renderTexture(0, 0, WORLD, WORLD).setOrigin(0, 0);
+      this.spawnWorldLandmarks();
+      this.spawnAmbientParticles();
       this.paintedCells = new Uint8Array(GRID_N * GRID_N);
       this.paintedCount = 0;
 
@@ -1006,8 +1008,71 @@
       b.frozenUntil = 0;
       this.boss = b;
       $('hud-boss-bar').classList.remove('hidden');
-      this.showFloatText(this.player.x, this.player.y - 60, '👑 먹물 대왕 등장!', '#be123c', 20);
-      this.cameras.main.shake(220, 0.008);
+      SFX.playBossWarn();
+      this.showFloatText(this.player.x, this.player.y - 60, '⚠️ WARNING! 먹물 대왕 등장!', '#be123c', 22);
+      this.cameras.main.shake(260, 0.01);
+    }
+
+    spawnWorldLandmarks() {
+      const id = this.stage.id;
+      for (let i = 0; i < 42; i++) {
+        const lx = 90 + Math.random() * (WORLD - 180);
+        const ly = 90 + Math.random() * (WORLD - 180);
+        if (Phaser.Math.Distance.Between(lx, ly, WORLD / 2, WORLD / 2) < 160) continue;
+        const g = this.add.container(lx, ly).setDepth(3);
+        const sh = this.add.ellipse(0, 18, 42, 16, 0x1e1b4b, 0.22);
+        g.add(sh);
+        if (id === 'meadow') {
+          g.add(this.add.rectangle(0, 6, 12, 22, 0x92400e).setStrokeStyle(2, 0x1e1b4b));
+          g.add(this.add.circle(0, -14, 22, 0x22c55e).setStrokeStyle(2.5, 0x1e1b4b));
+          g.add(this.add.circle(-7, -18, 6, 0x86efac, 0.7));
+        } else if (id === 'beach') {
+          g.add(this.add.rectangle(0, 2, 10, 28, 0xb45309).setStrokeStyle(2, 0x1e1b4b));
+          g.add(this.add.ellipse(-12, -14, 24, 10, 0x16a34a).setAngle(-25).setStrokeStyle(2, 0x1e1b4b));
+          g.add(this.add.ellipse(12, -14, 24, 10, 0x22c55e).setAngle(25).setStrokeStyle(2, 0x1e1b4b));
+          g.add(this.add.circle(0, -18, 12, 0x4ade80).setStrokeStyle(2, 0x1e1b4b));
+        } else if (id === 'candy') {
+          g.add(this.add.rectangle(0, 4, 7, 26, 0xffffff).setStrokeStyle(2, 0x1e1b4b));
+          g.add(this.add.circle(0, -14, 16, i % 2 === 0 ? 0xff4d8d : 0x38bdf8).setStrokeStyle(2.5, 0x1e1b4b));
+          g.add(this.add.circle(0, -14, 8, 0xffffff, 0.55));
+        } else if (id === 'cosmos') {
+          g.add(this.add.polygon(0, -6, [0, -24, 14, 0, 0, 14, -14, 0], i % 2 === 0 ? 0xa855f7 : 0x38bdf8).setStrokeStyle(2.5, 0xffffff));
+        } else if (id === 'snow') {
+          g.add(this.add.triangle(0, -10, -18, 18, 0, -24, 18, 18, 0x38bdf8).setStrokeStyle(2.5, 0x1e1b4b));
+          g.add(this.add.triangle(0, -18, -12, 6, 0, -24, 12, 6, 0xffffff, 0.85));
+        } else {
+          g.add(this.add.rectangle(0, -2, 20, 32, 0xfef3c7).setStrokeStyle(2.5, 0x1e1b4b));
+          g.add(this.add.rectangle(0, -18, 26, 8, 0xfbbf24).setStrokeStyle(2, 0x1e1b4b));
+        }
+      }
+    }
+
+    spawnAmbientParticles() {
+      const cols = {
+        meadow: [0xffffff, 0xfef08a, 0xf9a8d4],
+        beach: [0x7dd3fc, 0xffffff, 0xfde047],
+        candy: [0xf472b6, 0x38bdf8, 0xfde047],
+        cosmos: [0xc084fc, 0x38bdf8, 0xffffff],
+        snow: [0xffffff, 0xe0f2fe],
+        castle: [0xfde047, 0xe879f9, 0xffffff],
+      }[this.stage.id] || [0xffffff];
+      for (let i = 0; i < 26; i++) {
+        const p = this.add.circle(Math.random() * 450, Math.random() * 800, 3 + Math.random() * 3, cols[i % cols.length], 0.55)
+          .setScrollFactor(0)
+          .setDepth(25);
+        this.tweens.add({
+          targets: p,
+          y: p.y + 180 + Math.random() * 140,
+          x: p.x + (Math.random() - 0.5) * 90,
+          alpha: 0.1,
+          duration: 3200 + Math.random() * 2500,
+          repeat: -1,
+          onRepeat: () => {
+            p.setPosition(Math.random() * 450, -10);
+            p.setAlpha(0.55);
+          },
+        });
+      }
     }
 
     update(time, delta) {
@@ -1507,13 +1572,27 @@
         e.x += Math.cos(ang) * (knock * 0.18);
         e.y += Math.sin(ang) * (knock * 0.18);
       }
-      this.showFloatText(e.x, e.y - 20, `${val}`, '#1e1b4b', 14);
+      const isBig = val >= 45;
+      this.showFloatText(e.x, e.y - 20, isBig ? `${val}!` : `${val}`, isBig ? '#ff2a78' : '#1e1b4b', isBig ? 18 : 14);
 
       if (e.hp <= 0) {
         this.kills++;
         this.save.totalKills = (this.save.totalKills || 0) + 1;
         const col = PALETTE[Math.floor(Math.random() * PALETTE.length)];
         this.stampSplash(e.x, e.y, e.isBoss ? 240 : 92, col);
+        for (let k = 0; k < 5; k++) {
+          const ang = Math.random() * Math.PI * 2;
+          const sp = this.add.circle(e.x, e.y, 4 + Math.random() * 4, col).setDepth(14);
+          this.tweens.add({
+            targets: sp,
+            x: e.x + Math.cos(ang) * (24 + Math.random() * 28),
+            y: e.y + Math.sin(ang) * (24 + Math.random() * 28),
+            alpha: 0,
+            scale: 0.3,
+            duration: 280,
+            onComplete: () => sp.destroy(),
+          });
+        }
         this.dropGem(e.x, e.y, e.isBoss ? 'dia' : (Math.random() < 0.08 ? 'dia' : 'xp'));
 
         if (e.isBoss) {
