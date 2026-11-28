@@ -7,21 +7,56 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=1" />
+  <link rel="stylesheet" href="style.css?v=2" />
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
 </head>
 <body>
   <div id="app">
     <div id="game-container"></div>
 
-    <!-- 상단 재화 바 (로비 전용) -->
-    <div id="lobby-ui" class="overlay">
+    <!-- 1. 인트로 타이틀 스크린 -->
+    <div id="intro-screen" class="intro-overlay">
+      <div class="intro-bg"></div>
+      <div class="intro-vignette"></div>
+      <div class="intro-top">
+        <span class="ver-badge">STUDIO EDITION v2.0</span>
+      </div>
+      <div class="intro-logo-wrap">
+        <div class="logo-sub">🌈 무지개 물감 대모험!</div>
+        <h1 class="logo-main">COLOR<br/>SPLASH</h1>
+        <div class="logo-tag">SURVIVORS</div>
+      </div>
+      <div class="intro-bottom">
+        <button class="btn-touch-start" id="btn-intro-start">
+          <span>👆</span> TOUCH TO START!
+        </button>
+        <p class="intro-hint">🔊 사운드와 함께 즐기면 더욱 신나요</p>
+      </div>
+    </div>
+
+    <!-- 2. 상용 로비 UI -->
+    <div id="lobby-ui" class="overlay hidden">
+      <div class="lobby-bg-layer"></div>
+
       <div class="top-bar">
-        <div class="brand-badge">🎨 COLOR SPLASH</div>
-        <div class="currency-group">
-          <div class="pill pill-gold" id="ui-coins"><span>🪙</span><b id="val-coins">0</b></div>
-          <div class="pill pill-gem" id="ui-gems"><span>💎</span><b id="val-gems">350</b></div>
+        <div class="profile-pill">
+          <span class="prof-lv">LV.1</span>
+          <span class="prof-name">아뜰리에 대장</span>
         </div>
+        <div class="currency-group">
+          <div class="pill pill-gold"><span>🪙</span><b id="val-coins">0</b></div>
+          <div class="pill pill-gem"><span>💎</span><b id="val-gems">350</b></div>
+        </div>
+      </div>
+
+      <!-- 우측 퀵 이벤트 배지 -->
+      <div class="side-quick">
+        <button class="quick-btn" id="btn-quick-daily">
+          <span>🎁</span><small>출석</small>
+        </button>
+        <button class="quick-btn" data-tab="pass">
+          <span>🎫</span><small>패스</small>
+        </button>
       </div>
 
       <!-- 중앙 캐릭터 쇼케이스 -->
@@ -54,7 +89,7 @@
       <!-- 하단 PLAY & 메뉴 도크 -->
       <div class="lobby-bottom">
         <button class="btn-play" id="btn-play">
-          <span class="play-icon">▶</span>
+          <span class="play-icon">⚔️</span>
           <span class="play-text">컬러 배틀 시작!</span>
         </button>
 
@@ -84,12 +119,15 @@
       </div>
     </div>
 
-    <!-- 인게임 HUD -->
+    <!-- 3. 인게임 HUD -->
     <div id="hud-ui" class="hud hidden">
       <div class="hud-top">
-        <div class="xp-wrap">
-          <div class="xp-fill" id="hud-xp-fill"></div>
-          <span class="xp-label" id="hud-lv">LV.1</span>
+        <div class="hud-xp-row">
+          <div class="xp-wrap">
+            <div class="xp-fill" id="hud-xp-fill"></div>
+            <span class="xp-label" id="hud-lv">LV.1</span>
+          </div>
+          <button class="btn-pause" id="btn-pause">⏸</button>
         </div>
         <div class="hud-stats-row">
           <div class="hud-chip" id="hud-timer">00:00</div>
@@ -104,14 +142,24 @@
         <div class="weapon-slots" id="hud-weapons"></div>
       </div>
 
-      <!-- 보스 체력바 -->
       <div class="boss-bar hidden" id="hud-boss-bar">
         <div class="boss-title">👑 거대 왕관 먹물 대왕</div>
         <div class="boss-hp-bg"><div class="boss-hp-fill" id="hud-boss-fill"></div></div>
       </div>
 
-      <!-- 버프 배지 -->
       <div class="color-buff hidden" id="hud-color-buff">✨ 컬러 버프! 속도·공속 UP</div>
+    </div>
+
+    <!-- 일시정지 모달 -->
+    <div id="pause-modal" class="modal hidden">
+      <div class="modal-card" style="text-align:center;">
+        <h2 style="margin:0 0 12px;">⏸ 일시정지</h2>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <button class="btn-cartoon btn-mint" id="btn-resume">▶ 계속 플레이</button>
+          <button class="btn-cartoon btn-yellow" id="btn-pause-sound">🔊 사운드 켜기/끄기</button>
+          <button class="btn-cartoon btn-pink" id="btn-pause-quit">🏠 로비로 나가기</button>
+        </div>
+      </div>
     </div>
 
     <!-- 레벨업 무기 3지선다 모달 -->
@@ -123,7 +171,7 @@
       </div>
     </div>
 
-    <!-- 가챠 / 상점 / 성장 / 패스 드로어 모달 -->
+    <!-- 드로어 모달 -->
     <div id="drawer-modal" class="modal hidden">
       <div class="modal-card modal-drawer">
         <div class="drawer-head">
@@ -152,8 +200,8 @@
     </div>
   </div>
 
-  <script src="src/audio.js?v=1"></script>
-  <script src="src/data.js?v=1"></script>
-  <script src="src/game.js?v=1"></script>
+  <script src="src/audio.js?v=2"></script>
+  <script src="src/data.js?v=2"></script>
+  <script src="src/game.js?v=2"></script>
 </body>
 </html>
