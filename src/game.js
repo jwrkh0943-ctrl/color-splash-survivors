@@ -178,51 +178,54 @@
       $('gacha-1').onclick = () => runGacha(1, 100);
       $('gacha-5').onclick = () => runGacha(5, 450);
     } else if (tab === 'shop') {
-      title.textContent = '💎 스페셜 혜자 상점';
+      title.textContent = '💎 스페셜 스토어';
+      const firstTag = save.firstChargeUsed ? '' : '<span style="background:#ff2a78;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">첫충전 2배!</span>';
+      const gemMult = save.firstChargeUsed ? 1 : 2;
       body.innerHTML = `
+        <div style="font-size:11px;color:#64748b;margin-bottom:8px;text-align:center;">스토어 인앱결제(IAP) 상품 구성 · 테스트 모드에서는 확인 후 즉시 지급됩니다</div>
         <div class="card-box" style="background:linear-gradient(135deg,#fee2e2,#fef08a);border:3px solid #ef4444;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="font-size:16px;color:#b91c1c;">🚫 광고 제거 + ⚡ 2배 부스트 패스 <span style="background:#ef4444;color:#fff;padding:1px 6px;border-radius:999px;font-size:11px;">₩3,900 특가</span></div>
-              <div style="font-size:12px;color:#475569;">모든 광고 평생 스킵 + 영구 코인/젬 2배 + 이속 +15%!</div>
+              <div style="font-size:15px;color:#b91c1c;">🚫 광고 제거 + ⚡ 2배 부스트 <span style="background:#ef4444;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">BEST</span></div>
+              <div style="font-size:12px;color:#475569;">광고 평생 스킵 + 코인/보석 2배 + 이속 +15% + 💎300</div>
             </div>
             <button class="btn-cartoon ${save.noAdsBoost ? 'btn-mint' : 'btn-pink'}" id="buy-noads-boost" ${save.noAdsBoost ? 'disabled' : ''}>
-              ${save.noAdsBoost ? '적용 중 ✓' : '₩3,900 활성화'}
+              ${save.noAdsBoost ? '적용 중 ✓' : '₩3,900'}
             </button>
           </div>
         </div>
-        <div class="card-box" style="background:linear-gradient(135deg,#fff0f6,#fef08a);border-color:#ff2a78;">
+        <div class="card-box" style="background:linear-gradient(135deg,#fffbeb,#e0f2fe);border:2.5px solid #38bdf8;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="font-size:16px;">🔥 첫 충전 3배! 메가 보석팩 <span style="background:#ff2a78;color:#fff;padding:1px 6px;border-radius:999px;font-size:11px;">+400%</span></div>
-              <div style="font-size:12px;color:#475569;">${save.firstChargeUsed ? '💎 500개 + 🪙 500개 (체험 무료)' : '첫 충전 보너스! 💎 1,500개 + 🪙 1,500개 (체험 무료!)'}</div>
-            </div>
-            <button class="btn-cartoon btn-pink" id="buy-first-charge">${save.firstChargeUsed ? '추가 받기' : '3배 받기!'}</button>
-          </div>
-        </div>
-        <div class="card-box" style="background:linear-gradient(135deg,#fffbeb,#e0f2fe);">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <div>
-              <div style="font-size:15px;">🌟 S급 스타터 패키지</div>
-              <div style="font-size:12px;color:#475569;">💎 500개 + 🪙 500개 (체험 무료!)</div>
+              <div style="font-size:15px;">🎒 초보자 스타트 번들 <span style="background:#0284c7;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">1회 한정</span></div>
+              <div style="font-size:12px;color:#475569;">💎 500개 + 🪙 1,000개 즉시 지급!</div>
             </div>
             <button class="btn-cartoon btn-blue" id="buy-starter" ${save.starterClaimed ? 'disabled' : ''}>
-              ${save.starterClaimed ? '수령 완료' : '무료 받기!'}
+              ${save.starterClaimed ? '구매 완료 ✓' : '₩1,500'}
             </button>
+          </div>
+        </div>
+        <div class="card-box">
+          <div style="font-size:14px;font-weight:700;margin-bottom:8px;">💎 보석 충전 ${firstTag}</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+            <button class="btn-cartoon btn-blue shop-gem-btn" data-gems="${300 * gemMult}" data-price="₩1,500" style="padding:8px 4px;font-size:12px;">💎 ${300 * gemMult}<br><small>₩1,500</small></button>
+            <button class="btn-cartoon btn-pink shop-gem-btn" data-gems="${1000 * gemMult}" data-price="₩4,900" style="padding:8px 4px;font-size:12px;">💎 ${1000 * gemMult}<br><small>₩4,900</small></button>
+            <button class="btn-cartoon btn-yellow shop-gem-btn" data-gems="${3000 * gemMult}" data-price="₩11,900" style="padding:8px 4px;font-size:12px;">💎 ${3000 * gemMult}<br><small>₩11,900</small></button>
           </div>
         </div>
         <div class="card-box">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="font-size:15px;">🪙 아뜰리에 금고 (대박 교환)</div>
+              <div style="font-size:15px;">🪙 아뜰리에 금고</div>
               <div style="font-size:12px;color:#475569;">💎 50개 → 🪙 600개 교환</div>
             </div>
-            <button class="btn-cartoon btn-yellow" id="buy-coins">교환하기</button>
+            <button class="btn-cartoon btn-yellow" id="buy-coins">💎 50 교환</button>
           </div>
         </div>
       `;
       if (!save.noAdsBoost) {
         $('buy-noads-boost').onclick = () => {
+          if (!confirm('[테스트 결제] 광고 제거 + 2배 부스트 (₩3,900)를 활성화할까요?')) return;
           save.noAdsBoost = true;
           save.gems += 300;
           save.shopCount = (save.shopCount || 0) + 1;
@@ -230,24 +233,13 @@
           SFX.playEvolve();
           renderLobby();
           openDrawer('shop');
-          alert('🎉 광고 제거 + 영구 2배 부스트 패스 활성화!\n보너스 💎 300개도 즉시 지급되었습니다!');
         };
       }
-      $('buy-first-charge').onclick = () => {
-        const mult = save.firstChargeUsed ? 1 : 3;
-        save.gems += 500 * mult;
-        save.coins += 500 * mult;
-        save.firstChargeUsed = true;
-        save.shopCount = (save.shopCount || 0) + 1;
-        persist();
-        SFX.playFever();
-        renderLobby();
-        openDrawer('shop');
-      };
       if (!save.starterClaimed) {
         $('buy-starter').onclick = () => {
+          if (!confirm('[테스트 결제] 초보자 스타트 번들 (₩1,500)을 구매할까요?')) return;
           save.gems += 500;
-          save.coins += 500;
+          save.coins += 1000;
           save.starterClaimed = true;
           save.shopCount = (save.shopCount || 0) + 1;
           persist();
@@ -256,6 +248,20 @@
           openDrawer('shop');
         };
       }
+      body.querySelectorAll('.shop-gem-btn').forEach((btn) => {
+        btn.onclick = () => {
+          const g = Number(btn.dataset.gems);
+          const pr = btn.dataset.price;
+          if (!confirm(`[테스트 결제] 💎 ${g}개 (${pr})를 충전할까요?`)) return;
+          save.gems += g;
+          save.firstChargeUsed = true;
+          save.shopCount = (save.shopCount || 0) + 1;
+          persist();
+          SFX.playFever();
+          renderLobby();
+          openDrawer('shop');
+        };
+      });
       $('buy-coins').onclick = () => {
         if (save.gems < 50) return alert('다이아가 부족해요!');
         save.gems -= 50;
@@ -467,24 +473,55 @@
     } else if (tab === 'upgrade') {
       title.textContent = '⚡ 영구 성장 연구소';
       const items = [
-        { k: 'atk', name: '💥 물감 파워 (공격력 +10%)', base: 80 },
-        { k: 'spd', name: '👟 스니커즈 (이동속도 +6%)', base: 80 },
-        { k: 'magnet', name: '🧲 별사탕 자석 (획득범위 +20%)', base: 70 },
-        { k: 'greed', name: '🪙 황금 붓 (코인·보상 +15%)', base: 90 },
+        { k: 'atk', name: '💥 물감 파워', desc: '모든 무기 공격력 +10%', base: 80, step: 60, max: 10 },
+        { k: 'hp', name: '💖 하트 캔디', desc: '시작 최대 체력 +15', base: 70, step: 55, max: 10 },
+        { k: 'cd', name: '⏱️ 가속 시계', desc: '무기 공격 쿨타임 -4%', base: 110, step: 80, max: 8 },
+        { k: 'spd', name: '👟 스니커즈', desc: '이동 속도 +6%', base: 80, step: 60, max: 8 },
+        { k: 'area', name: '🍓 거대 붓', desc: '무기 크기·색칠 범위 +8%', base: 100, step: 75, max: 8 },
+        { k: 'magnet', name: '🧲 별사탕 자석', desc: '보석 획득 범위 +20%', base: 70, step: 55, max: 8 },
+        { k: 'fever', name: '🌈 피버 부스터', desc: '레인보우 피버 충전 +12%', base: 100, step: 75, max: 8 },
+        { k: 'def', name: '🛡️ 젤리 방어막', desc: '몬스터 피해 감소 -5%', base: 120, step: 90, max: 6 },
+        { k: 'greed', name: '🪙 황금 팔레트', desc: '전투 코인·보상 +15%', base: 90, step: 70, max: 10 },
+        { k: 'revive', name: '✨ 부활의 붓', desc: '전투당 무료 자동 부활 +1회!', base: 1200, step: 0, max: 1 },
       ];
-      body.innerHTML = items.map((it) => {
-        const lv = save.upgrades[it.k] || 0;
-        const cost = it.base + lv * 60;
-        return `
-          <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;">
-            <div>
-              <div style="font-size:15px;">${it.name}</div>
-              <div style="font-size:12px;color:#475569;">현재 Lv.${lv}</div>
+      const totalLv = items.reduce((acc, it) => acc + (save.upgrades[it.k] || 0), 0);
+      body.innerHTML = `
+        <div class="card-box" style="background:linear-gradient(90deg,#eef2ff,#fce7f3);display:flex;justify-content:space-between;align-items:center;">
+          <div style="font-size:13px;">🏆 총 성장 레벨: <b>Lv.${totalLv}</b></div>
+          <button class="btn-cartoon btn-pink" id="btn-reset-upg" style="padding:5px 10px;font-size:11px;">🔄 초기화(환불)</button>
+        </div>
+        ${items.map((it) => {
+          const lv = save.upgrades[it.k] || 0;
+          const isMax = lv >= it.max;
+          const cost = it.base + lv * it.step;
+          return `
+            <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div>
+                <div style="font-size:15px;">${it.name} <small style="color:#6366f1;">(${lv}/${it.max})</small></div>
+                <div style="font-size:12px;color:#475569;">${it.desc}</div>
+              </div>
+              <button class="btn-cartoon ${isMax ? 'btn-mint' : 'btn-yellow'} upg-btn" data-k="${it.k}" data-cost="${cost}" ${isMax ? 'disabled' : ''}>
+                ${isMax ? 'MAX ✓' : `🪙 ${cost}`}
+              </button>
             </div>
-            <button class="btn-cartoon btn-yellow upg-btn" data-k="${it.k}" data-cost="${cost}">🪙 ${cost}</button>
-          </div>
-        `;
-      }).join('');
+          `;
+        }).join('')}
+      `;
+      $('btn-reset-upg').onclick = () => {
+        let refund = 0;
+        items.forEach((it) => {
+          const lv = save.upgrades[it.k] || 0;
+          for (let i = 0; i < lv; i++) refund += it.base + i * it.step;
+        });
+        if (refund === 0) return alert('초기화할 성장 내역이 없어요!');
+        if (!confirm(`모든 성장을 초기화하고 🪙 ${refund} 코인을 전액 환불받을까요?`)) return;
+        items.forEach((it) => { save.upgrades[it.k] = 0; });
+        save.coins += refund;
+        persist();
+        SFX.playGem();
+        renderLobby();
+        openDrawer('upgrade');
+      };
       body.querySelectorAll('.upg-btn').forEach((b) => {
         b.onclick = () => {
           const k = b.dataset.k;
@@ -682,8 +719,13 @@
       this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
 
       // 상태
-      this.hp = 100;
-      this.maxHp = 100;
+      this.hp = 100 + (this.save.upgrades.hp || 0) * 15;
+      this.maxHp = this.hp;
+      this.feverMult = 1 + (this.save.upgrades.fever || 0) * 0.12;
+      this.defMult = Math.max(0.65, 1 - (this.save.upgrades.def || 0) * 0.05);
+      this.freeRevives = this.save.upgrades.revive || 0;
+      this.baseCdMult = Math.max(0.65, 1 - (this.save.upgrades.cd || 0) * 0.04);
+      this.baseAreaMult = 1 + (this.save.upgrades.area || 0) * 0.08;
       this.lv = 1;
       this.xp = 0;
       this.nextXp = 10;
@@ -701,8 +743,8 @@
       this.baseAtkMult = this.atkMult;
       this.baseSpdMult = this.spdMult;
       this.baseMagnet = this.magnetRadius;
-      this.cdMult = 1.0;
-      this.areaMult = 1.0;
+      this.cdMult = this.baseCdMult || 1.0;
+      this.areaMult = this.baseAreaMult || 1.0;
       this.weapons = {};
       this.passives = {};
       this.evolved = {};
@@ -898,7 +940,7 @@
         this.paintedCells[idx] = 1;
         this.paintedCount++;
         if (this.feverTimer <= 0) {
-          const gain = this.hero.id === 'aurora' ? 2.4 : 1.6;
+          const gain = (this.hero.id === 'aurora' ? 2.4 : 1.6) * (this.feverMult || 1);
           this.fever = Math.min(100, this.fever + gain);
           if (this.fever >= 100) this.triggerFever();
         }
@@ -951,8 +993,8 @@
       const p = this.passives;
       this.spdMult = this.baseSpdMult * (1 + (p.sneakers || 0) * 0.15);
       this.magnetRadius = this.baseMagnet * (1 + (p.magnet || 0) * 0.35);
-      this.cdMult = Math.max(0.55, 1 - (p.hourglass || 0) * 0.08);
-      this.areaMult = 1 + (p.jelly || 0) * 0.15;
+      this.cdMult = Math.max(0.45, (this.baseCdMult || 1.0) - (p.hourglass || 0) * 0.08);
+      this.areaMult = (this.baseAreaMult || 1.0) + (p.jelly || 0) * 0.15;
       this.atkMult = this.baseAtkMult * (1 + (p.clover || 0) * 0.15);
     }
 
@@ -1699,12 +1741,19 @@
       if (!this.lastHurt || this.time.now - this.lastHurt > 450) {
         this.lastHurt = this.time.now;
         this.noHitTime = 0;
-        this.hp -= enemy.isBoss ? 18 : 9;
+        this.hp -= Math.round((enemy.isBoss ? 18 : 9) * (this.defMult || 1));
         SFX.playHit();
         this.cameras.main.shake(120, 0.008);
         this.player.setTint(0xff4d8d);
         this.time.delayedCall(150, () => this.player.active && this.player.clearTint());
         if (this.hp <= 0) {
+          if (this.freeRevives > 0) {
+            this.freeRevives--;
+            this.hp = this.maxHp;
+            this.triggerFever();
+            this.showFloatText(this.player.x, this.player.y - 36, '✨ 부활의 붓 발동!', '#ffd400', 18);
+            return;
+          }
           this.hp = 0;
           this.triggerGameOver();
         }

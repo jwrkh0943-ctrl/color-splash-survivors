@@ -437,7 +437,7 @@ window.GameData = (() => {
     selectedHero: 'pipi',
     selectedStage: 'meadow',
     unlockedStages: ['meadow'],
-    upgrades: { atk: 0, spd: 0, magnet: 0, greed: 0 },
+    upgrades: { atk: 0, hp: 0, cd: 0, spd: 0, area: 0, magnet: 0, fever: 0, def: 0, greed: 0, revive: 0 },
     bestTime: 0,
     bestPaint: 0,
     candyBestTime: 0,
