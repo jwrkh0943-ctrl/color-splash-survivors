@@ -616,12 +616,12 @@
       this.load.image('mob_dust', 'assets/mobs/mob_dust.png');
       this.load.image('mob_octo', 'assets/mobs/mob_octo.png');
       this.load.image('mob_boss', 'assets/mobs/mob_boss.png');
-      this.load.image('tile_meadow', 'assets/tile_meadow.png');
-      this.load.image('tile_beach', 'assets/tile_beach.png');
-      this.load.image('tile_candy', 'assets/tile_candy.png');
-      this.load.image('tile_cosmos', 'assets/tile_cosmos.png');
-      this.load.image('tile_snow', 'assets/tile_snow.png');
-      this.load.image('tile_castle', 'assets/tile_castle.png');
+      this.load.image('tile_meadow', 'assets/tile_meadow.png?v=11');
+      this.load.image('tile_beach', 'assets/tile_beach.png?v=11');
+      this.load.image('tile_candy', 'assets/tile_candy.png?v=11');
+      this.load.image('tile_cosmos', 'assets/tile_cosmos.png?v=11');
+      this.load.image('tile_snow', 'assets/tile_snow.png?v=11');
+      this.load.image('tile_castle', 'assets/tile_castle.png?v=11');
     }
 
     create() {
