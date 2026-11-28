@@ -55,6 +55,8 @@
     const stMult = $('stage-mult');
     if (stLbl) stLbl.textContent = `${st.icon} Stage ${st.num} · ${st.name}`;
     if (stMult) stMult.textContent = `보상 ${st.rewardMult}x ▾`;
+    const bgEl = document.querySelector('.lobby-bg-layer');
+    if (bgEl && st.lobbyBg) bgEl.style.backgroundImage = `url('${st.lobbyBg}')`;
 
     const h = HEROES[previewIdx];
     const unlocked = save.unlocked.includes(h.id);
@@ -613,6 +615,7 @@
         g.destroy();
       }
       this.add.tileSprite(WORLD / 2, WORLD / 2, WORLD, WORLD, tileKey);
+      this.spawnStageProps();
       this.paintRT = this.add.renderTexture(0, 0, WORLD, WORLD).setOrigin(0, 0);
       this.paintedCells = new Uint8Array(GRID_N * GRID_N);
       this.paintedCount = 0;
@@ -705,6 +708,24 @@
       this.stampSplash(this.player.x, this.player.y, 85, this.hero.color);
       this.updateHUD();
       SFX.startBGM();
+    }
+
+    spawnStageProps() {
+      const icons = {
+        meadow: ['🌼', '🍀', '🌷', '🌱'],
+        beach: ['⭐', '🐚', '🦀', '🏖️'],
+        candy: ['🍭', '🍩', '🍬', '🧁'],
+        cosmos: ['✨', '🪐', '🔮', '🌟'],
+      }[this.stage.id] || ['🌼', '🍀'];
+      for (let i = 0; i < 80; i++) {
+        const x = 60 + Math.random() * (WORLD - 120);
+        const y = 60 + Math.random() * (WORLD - 120);
+        const ic = icons[i % icons.length];
+        this.add.text(x, y, ic, { fontSize: `${18 + Math.floor(Math.random() * 14)}px` })
+          .setOrigin(0.5)
+          .setAlpha(0.55)
+          .setDepth(1);
+      }
     }
 
     makeProceduralTextures() {
