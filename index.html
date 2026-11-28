@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>컬러 스플래시 서바이버 | Color Splash Survivors</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=1" />
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+</head>
+<body>
+  <div id="app">
+    <div id="game-container"></div>
+
+    <!-- 상단 재화 바 (로비 전용) -->
+    <div id="lobby-ui" class="overlay">
+      <div class="top-bar">
+        <div class="brand-badge">🎨 COLOR SPLASH</div>
+        <div class="currency-group">
+          <div class="pill pill-gold" id="ui-coins"><span>🪙</span><b id="val-coins">0</b></div>
+          <div class="pill pill-gem" id="ui-gems"><span>💎</span><b id="val-gems">350</b></div>
+        </div>
+      </div>
+
+      <!-- 중앙 캐릭터 쇼케이스 -->
+      <div class="lobby-stage">
+        <div class="stage-glow"></div>
+        <div class="rarity-tag" id="hero-rarity">COMMON</div>
+        <h1 class="hero-name" id="hero-name">피피 (토끼 화가)</h1>
+        <p class="hero-passive" id="hero-passive">기본 무기: 🔨 대왕 뿅망치 · 색칠 범위 +15%</p>
+
+        <div class="hero-carousel">
+          <button class="nav-arrow" id="btn-prev-hero">◀</button>
+          <div class="hero-preview-wrap">
+            <img id="hero-preview-img" src="assets/chars/hero_pipi.png" alt="Hero" />
+            <div class="hero-shadow"></div>
+          </div>
+          <button class="nav-arrow" id="btn-next-hero">▶</button>
+        </div>
+
+        <div class="hero-action-row">
+          <button class="btn-cartoon btn-blue" id="btn-select-hero">출전 중 ✓</button>
+          <button class="btn-cartoon btn-yellow" id="btn-upgrade-hero">강화 Lv.1 (🪙 100)</button>
+        </div>
+
+        <div class="best-record">
+          <span>🏆 최고 생존 <b id="val-best-time">00:00</b></span>
+          <span>🎨 최고 색칠 <b id="val-best-paint">0%</b></span>
+        </div>
+      </div>
+
+      <!-- 하단 PLAY & 메뉴 도크 -->
+      <div class="lobby-bottom">
+        <button class="btn-play" id="btn-play">
+          <span class="play-icon">▶</span>
+          <span class="play-text">컬러 배틀 시작!</span>
+        </button>
+
+        <div class="dock-nav">
+          <button class="dock-btn" data-tab="gacha">
+            <span class="dock-ico">🎁</span>
+            <span>뽑기</span>
+            <em class="badge-hot">S급!</em>
+          </button>
+          <button class="dock-btn" data-tab="shop">
+            <span class="dock-ico">💎</span>
+            <span>상점</span>
+          </button>
+          <button class="dock-btn" data-tab="upgrade">
+            <span class="dock-ico">⚡</span>
+            <span>성장</span>
+          </button>
+          <button class="dock-btn" data-tab="pass">
+            <span class="dock-ico">🎫</span>
+            <span>패스</span>
+          </button>
+          <button class="dock-btn" id="btn-sound-toggle">
+            <span class="dock-ico" id="sound-ico">🔊</span>
+            <span>사운드</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 인게임 HUD -->
+    <div id="hud-ui" class="hud hidden">
+      <div class="hud-top">
+        <div class="xp-wrap">
+          <div class="xp-fill" id="hud-xp-fill"></div>
+          <span class="xp-label" id="hud-lv">LV.1</span>
+        </div>
+        <div class="hud-stats-row">
+          <div class="hud-chip" id="hud-timer">00:00</div>
+          <div class="hud-chip chip-paint">🎨 <b id="hud-paint">0%</b></div>
+          <div class="hud-chip chip-kill">🫧 <b id="hud-kills">0</b></div>
+          <div class="hud-chip chip-gem">💎 <b id="hud-gems">0</b></div>
+        </div>
+        <div class="fever-wrap">
+          <div class="fever-fill" id="hud-fever-fill"></div>
+          <span class="fever-label" id="hud-fever-text">🌈 레인보우 피버 0%</span>
+        </div>
+        <div class="weapon-slots" id="hud-weapons"></div>
+      </div>
+
+      <!-- 보스 체력바 -->
+      <div class="boss-bar hidden" id="hud-boss-bar">
+        <div class="boss-title">👑 거대 왕관 먹물 대왕</div>
+        <div class="boss-hp-bg"><div class="boss-hp-fill" id="hud-boss-fill"></div></div>
+      </div>
+
+      <!-- 버프 배지 -->
+      <div class="color-buff hidden" id="hud-color-buff">✨ 컬러 버프! 속도·공속 UP</div>
+    </div>
+
+    <!-- 레벨업 무기 3지선다 모달 -->
+    <div id="levelup-modal" class="modal hidden">
+      <div class="modal-card modal-levelup">
+        <div class="modal-ribbon">✨ LEVEL UP! ✨</div>
+        <p class="modal-sub">웃기고 강력한 장난감 무기를 고르세요!</p>
+        <div class="choice-list" id="levelup-choices"></div>
+      </div>
+    </div>
+
+    <!-- 가챠 / 상점 / 성장 / 패스 드로어 모달 -->
+    <div id="drawer-modal" class="modal hidden">
+      <div class="modal-card modal-drawer">
+        <div class="drawer-head">
+          <h2 id="drawer-title">🎁 스페셜 뽑기</h2>
+          <button class="btn-close" id="btn-close-drawer">✕</button>
+        </div>
+        <div class="drawer-body" id="drawer-body"></div>
+      </div>
+    </div>
+
+    <!-- 뽑기 연출 오버레이 -->
+    <div id="gacha-fx" class="modal hidden">
+      <div class="gacha-stage" id="gacha-stage"></div>
+    </div>
+
+    <!-- 게임 오버 / 부활 모달 -->
+    <div id="gameover-modal" class="modal hidden">
+      <div class="modal-card modal-gameover">
+        <h2 id="go-title">💦 먹물에 퐁당!</h2>
+        <div class="go-summary" id="go-summary"></div>
+        <div class="go-actions">
+          <button class="btn-cartoon btn-pink" id="btn-revive">💎 10개로 부활 (무지개 폭발!)</button>
+          <button class="btn-cartoon btn-blue" id="btn-to-lobby">🏠 로비로 돌아가기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/audio.js?v=1"></script>
+  <script src="src/data.js?v=1"></script>
+  <script src="src/game.js?v=1"></script>
+</body>
+</html>
