@@ -1,0 +1,24 @@
+{
+  "name": "컬러 스플래시 서바이버 | Color Splash Survivors",
+  "short_name": "컬러 스플래시",
+  "description": "귀여운 아뜰리에 영웅들과 장난감 무기로 먹물 괴물을 씻어내는 캐주얼 뱀서라이크 액션!",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#140f33",
+  "theme_color": "#140f33",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
