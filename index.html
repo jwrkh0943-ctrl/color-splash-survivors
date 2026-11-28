@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
 </head>
 <body>
@@ -19,7 +19,7 @@
       <div class="intro-bg"></div>
       <div class="intro-vignette"></div>
       <div class="intro-top">
-        <span class="ver-badge">STUDIO EDITION v2.0</span>
+        <span class="ver-badge">MEGA EDITION v3.0</span>
       </div>
       <div class="intro-logo-wrap">
         <div class="logo-sub">🌈 무지개 물감 대모험!</div>
@@ -40,7 +40,7 @@
 
       <div class="top-bar">
         <div class="profile-pill">
-          <span class="prof-lv">LV.1</span>
+          <span class="prof-lv" id="prof-vip-badge">LV.1</span>
           <span class="prof-name">아뜰리에 대장</span>
         </div>
         <div class="currency-group">
@@ -49,13 +49,30 @@
         </div>
       </div>
 
-      <!-- 우측 퀵 이벤트 배지 -->
+      <!-- 좌측 뱀서라이크 컨텐츠 퀵 메뉴 -->
+      <div class="side-left">
+        <button class="quick-btn" data-tab="quest">
+          <span>📜</span><small>퀘스트</small>
+          <i class="red-dot hidden" id="quest-dot"></i>
+        </button>
+        <button class="quick-btn" data-tab="codex">
+          <span>📖</span><small>도감</small>
+        </button>
+        <button class="quick-btn" data-tab="secret">
+          <span>🔮</span><small>비밀</small>
+        </button>
+      </div>
+
+      <!-- 우측 퀵 이벤트 & 혜자 과금 배너 -->
       <div class="side-quick">
         <button class="quick-btn" id="btn-quick-daily">
           <span>🎁</span><small>출석</small>
         </button>
-        <button class="quick-btn" data-tab="pass">
-          <span>🎫</span><small>패스</small>
+        <button class="quick-btn quick-hot" data-tab="shop">
+          <span>🔥</span><small>첫충3배</small>
+        </button>
+        <button class="quick-btn quick-vip" data-tab="vip">
+          <span>👑</span><small>VIP특권</small>
         </button>
       </div>
 
@@ -86,8 +103,13 @@
         </div>
       </div>
 
-      <!-- 하단 PLAY & 메뉴 도크 -->
+      <!-- 하단 스테이지 선택 + PLAY + 메뉴 도크 -->
       <div class="lobby-bottom">
+        <button class="stage-selector" id="btn-stage-select">
+          <span class="st-left" id="stage-label">🌿 Stage 1 · 파스텔 초원</span>
+          <span class="st-right" id="stage-mult">보상 1.0x ▾</span>
+        </button>
+
         <button class="btn-play" id="btn-play">
           <span class="play-icon">⚔️</span>
           <span class="play-text">컬러 배틀 시작!</span>
@@ -102,6 +124,7 @@
           <button class="dock-btn" data-tab="shop">
             <span class="dock-ico">💎</span>
             <span>상점</span>
+            <em class="badge-hot badge-pink">+400%</em>
           </button>
           <button class="dock-btn" data-tab="upgrade">
             <span class="dock-ico">⚡</span>
@@ -200,8 +223,8 @@
     </div>
   </div>
 
-  <script src="src/audio.js?v=2"></script>
-  <script src="src/data.js?v=2"></script>
-  <script src="src/game.js?v=2"></script>
+  <script src="src/audio.js?v=4"></script>
+  <script src="src/data.js?v=4"></script>
+  <script src="src/game.js?v=4"></script>
 </body>
 </html>
