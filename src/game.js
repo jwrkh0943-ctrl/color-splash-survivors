@@ -73,24 +73,16 @@
       ? 'drop-shadow(0 8px 10px rgba(30,27,75,0.22))'
       : 'grayscale(0.85) brightness(0.75)';
 
-    const btnSel = $('btn-select-hero');
     const btnUpg = $('btn-upgrade-hero');
+    const btnList = $('btn-hero-list');
+    if (btnList) btnList.textContent = `🦸 캐릭터 변경 (${save.unlocked.length}/${HEROES.length})`;
 
     if (!unlocked) {
-      btnSel.textContent = '🔒 뽑기/상점에서 해금';
-      btnSel.className = 'btn-cartoon';
       btnUpg.classList.add('hidden');
     } else {
       btnUpg.classList.remove('hidden');
       const cost = lv * 100;
       btnUpg.textContent = `강화 Lv.${lv} (🪙 ${cost})`;
-      if (save.selectedHero === h.id) {
-        btnSel.textContent = '출전 중 ✓';
-        btnSel.className = 'btn-cartoon btn-mint';
-      } else {
-        btnSel.textContent = '이 캐릭터로 출전';
-        btnSel.className = 'btn-cartoon btn-blue';
-      }
     }
   }
 
@@ -114,28 +106,13 @@
     alert('🎁 출석 보상 지급 완료!\n🪙 +200 코인 & 💎 +50 다이아!');
   };
 
-  $('btn-prev-hero').onclick = () => {
-    previewIdx = (previewIdx - 1 + HEROES.length) % HEROES.length;
+  $('btn-hero-list').onclick = () => {
     SFX.playPop();
-    renderLobby();
+    openDrawer('heroes');
   };
-  $('btn-next-hero').onclick = () => {
-    previewIdx = (previewIdx + 1) % HEROES.length;
+  $('hero-tap-area').onclick = () => {
     SFX.playPop();
-    renderLobby();
-  };
-
-  $('btn-select-hero').onclick = () => {
-    const save = getSave();
-    const h = HEROES[previewIdx];
-    if (!save.unlocked.includes(h.id)) {
-      openDrawer('gacha');
-      return;
-    }
-    save.selectedHero = h.id;
-    persist();
-    SFX.playBoing();
-    renderLobby();
+    openDrawer('heroes');
   };
 
   $('btn-upgrade-hero').onclick = () => {
@@ -387,6 +364,40 @@
           alert('주문이 틀렸거나 이미 사용한 주문이에요! (힌트: PICKLE / COLOR100)');
         }
       };
+    } else if (tab === 'heroes') {
+      title.textContent = `🦸 영웅 선택 (${save.unlocked.length}/${HEROES.length})`;
+      body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">` +
+        HEROES.map((h, idx) => {
+          const unlocked = save.unlocked.includes(h.id);
+          const selected = save.selectedHero === h.id;
+          const lv = save.heroLevels[h.id] || 1;
+          return `
+            <div class="card-box" style="margin:0;text-align:center;border-color:${selected ? '#ff2a78' : '#1e1b4b'};background:${selected ? 'linear-gradient(180deg,#fff0f6,#fffbeb)' : '#fff'};">
+              <div class="rarity-tag rarity-${h.rarity}" style="display:inline-block;margin-bottom:4px;">${h.rarity}</div>
+              <img src="${h.img}" style="width:76px;height:76px;object-fit:contain;display:block;margin:0 auto;${unlocked ? '' : 'filter:grayscale(0.9) brightness(0.6);'}" />
+              <div style="font-size:13px;font-weight:700;margin:4px 0 2px;">${h.name}</div>
+              <div style="font-size:11px;color:#64748b;margin-bottom:6px;">${WEAPONS[h.startWeapon].icon} ${WEAPONS[h.startWeapon].name}</div>
+              ${unlocked
+                ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} hero-pick-btn" data-idx="${idx}" style="width:100%;padding:6px 8px;font-size:12px;">${selected ? `출전 중 Lv.${lv}` : `선택 (Lv.${lv})`}</button>`
+                : `<button class="btn-cartoon btn-yellow hero-gacha-btn" style="width:100%;padding:6px 8px;font-size:12px;">🔒 뽑기 해금</button>`
+              }
+            </div>
+          `;
+        }).join('') + `</div>`;
+      body.querySelectorAll('.hero-pick-btn').forEach((b) => {
+        b.onclick = () => {
+          const idx = Number(b.dataset.idx);
+          previewIdx = idx;
+          save.selectedHero = HEROES[idx].id;
+          persist();
+          SFX.playBoing();
+          renderLobby();
+          $('drawer-modal').classList.add('hidden');
+        };
+      });
+      body.querySelectorAll('.hero-gacha-btn').forEach((b) => {
+        b.onclick = () => openDrawer('gacha');
+      });
     } else if (tab === 'stages') {
       title.textContent = '🗺️ 스테이지 선택 & 해금';
       body.innerHTML = STAGES.map((st) => {
