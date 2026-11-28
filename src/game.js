@@ -501,18 +501,21 @@
       return;
     }
     save.gems -= cost;
+    const legendPool = HEROES.filter((h) => h.rarity === 'LEGENDARY');
+    const epicPool = HEROES.filter((h) => h.rarity === 'EPIC');
+    const rarePool = HEROES.filter((h) => h.rarity === 'RARE');
     const results = [];
     for (let i = 0; i < count; i++) {
       save.pity += 1;
       let picked = null;
       if (save.pity >= 30) {
-        picked = HEROES[3]; // S급 천장!
+        picked = legendPool[Math.floor(Math.random() * legendPool.length)];
         save.pity = 0;
       } else {
         const r = Math.random();
-        if (r < 0.08) { picked = HEROES[3]; save.pity = 0; }
-        else if (r < 0.25) picked = HEROES[2];
-        else if (r < 0.58) picked = HEROES[1];
+        if (r < 0.09) { picked = legendPool[Math.floor(Math.random() * legendPool.length)]; save.pity = 0; }
+        else if (r < 0.30) picked = epicPool[Math.floor(Math.random() * epicPool.length)];
+        else if (r < 0.68) picked = rarePool[Math.floor(Math.random() * rarePool.length)];
         else picked = HEROES[0];
       }
       const isNew = !save.unlocked.includes(picked.id);
@@ -551,7 +554,7 @@
     $('close-gacha-fx').onclick = () => fx.classList.add('hidden');
   }
 
-  document.querySelectorAll('.dock-btn[data-tab]').forEach((b) => {
+  document.querySelectorAll('[data-tab]').forEach((b) => {
     b.onclick = () => {
       SFX.playPop();
       openDrawer(b.dataset.tab);
@@ -617,6 +620,7 @@
       // 그룹
       this.enemies = this.physics.add.group();
       this.gems = this.physics.add.group();
+      this.chests = this.physics.add.group();
       this.projectiles = this.physics.add.group();
       this.rollers = [];
 
@@ -649,13 +653,14 @@
       this.paused = false;
       this.boss = null;
       this.nextBossAt = 45;
+      this.nextChestAt = 28;
 
       // 무기 보유 현황
       this.weapons = {};
       this.addWeapon(this.hero.startWeapon);
 
       // 무기 쿨타임 타이머
-      this.wTimers = { hammer: 0, bubble: 0, duck: 0, popcorn: 0 };
+      this.wTimers = { hammer: 0, bubble: 0, duck: 0, popcorn: 0, lemon: 0, balloon: 0, note: 0, prism: 0, fan: 0 };
 
       // 입력 (키보드 + 터치 가상 조이스틱)
       this.cursors = this.input.keyboard.createCursorKeys();
@@ -690,6 +695,7 @@
       this.physics.add.overlap(this.projectiles, this.enemies, this.onProjHit, null, this);
       this.physics.add.overlap(this.player, this.enemies, this.onPlayerHit, null, this);
       this.physics.add.overlap(this.player, this.gems, this.onCollectGem, null, this);
+      this.physics.add.overlap(this.player, this.chests, this.onCollectChest, null, this);
 
       // 스폰 루프
       this.time.addEvent({ delay: 850, loop: true, callback: () => !this.paused && this.spawnWave() });
@@ -782,6 +788,49 @@
         g.generateTexture('gem_dia', 28, 28);
         g.destroy();
       }
+      if (!this.textures.exists('chest_tex')) {
+        const g = this.make.graphics({ add: false });
+        g.fillStyle(0xfacc15, 1);
+        g.lineStyle(3, 0x1e1b4b, 1);
+        g.fillRoundedRect(4, 10, 36, 26, 6);
+        g.strokeRoundedRect(4, 10, 36, 26, 6);
+        g.fillStyle(0xf97316, 1);
+        g.fillRect(4, 18, 36, 6);
+        g.fillStyle(0xff4d8d, 1);
+        g.fillCircle(22, 21, 5);
+        g.generateTexture('chest_tex', 44, 42);
+        g.destroy();
+      }
+      if (!this.textures.exists('lemon_tex')) {
+        const g = this.make.graphics({ add: false });
+        g.fillStyle(0xfef08a, 1);
+        g.lineStyle(2.5, 0x1e1b4b, 1);
+        g.fillCircle(12, 12, 9);
+        g.strokeCircle(12, 12, 9);
+        g.generateTexture('lemon_tex', 24, 24);
+        g.destroy();
+      }
+      if (!this.textures.exists('balloon_tex')) {
+        const g = this.make.graphics({ add: false });
+        g.fillStyle(0xfb7185, 1);
+        g.lineStyle(3, 0x1e1b4b, 1);
+        g.fillCircle(18, 16, 14);
+        g.strokeCircle(18, 16, 14);
+        g.fillStyle(0xffffff, 0.7);
+        g.fillCircle(13, 11, 4);
+        g.generateTexture('balloon_tex', 36, 36);
+        g.destroy();
+      }
+      if (!this.textures.exists('note_tex')) {
+        const g = this.make.graphics({ add: false });
+        g.fillStyle(0xc084fc, 1);
+        g.lineStyle(2.5, 0x1e1b4b, 1);
+        g.fillCircle(14, 16, 8);
+        g.strokeCircle(14, 16, 8);
+        g.fillRect(19, 4, 4, 12);
+        g.generateTexture('note_tex', 28, 28);
+        g.destroy();
+      }
     }
 
     stampSplash(x, y, size, color) {
@@ -854,6 +903,10 @@
     }
 
     spawnWave() {
+      if (this.elapsed >= this.nextChestAt) {
+        this.spawnChest(this.player.x + (Math.random() - 0.5) * 260, this.player.y + (Math.random() - 0.5) * 260);
+        this.nextChestAt += 30;
+      }
       if (this.elapsed >= this.nextBossAt && !this.boss) {
         this.spawnBoss();
         this.nextBossAt += 45;
@@ -1016,6 +1069,173 @@
           this.castPopcorn();
         }
       }
+      if (this.weapons.lemon) {
+        this.wTimers.lemon -= dt;
+        if (this.wTimers.lemon <= 0) {
+          this.wTimers.lemon = Math.max(0.22, 0.55 - this.weapons.lemon * 0.05);
+          this.castLemon();
+        }
+      }
+      if (this.weapons.balloon) {
+        this.wTimers.balloon -= dt;
+        if (this.wTimers.balloon <= 0) {
+          this.wTimers.balloon = Math.max(0.85, 1.9 - this.weapons.balloon * 0.15);
+          this.castBalloon();
+        }
+      }
+      if (this.weapons.note) {
+        this.wTimers.note -= dt;
+        if (this.wTimers.note <= 0) {
+          this.wTimers.note = Math.max(0.7, 1.5 - this.weapons.note * 0.12);
+          this.castNote();
+        }
+      }
+      if (this.weapons.prism) {
+        this.wTimers.prism -= dt;
+        if (this.wTimers.prism <= 0) {
+          this.wTimers.prism = Math.max(0.95, 2.1 - this.weapons.prism * 0.16);
+          this.castPrism();
+        }
+      }
+      if (this.weapons.fan) {
+        this.wTimers.fan -= dt;
+        if (this.wTimers.fan <= 0) {
+          this.wTimers.fan = Math.max(0.6, 1.35 - this.weapons.fan * 0.11);
+          this.castFan();
+        }
+      }
+    }
+
+    spawnChest(x, y) {
+      const cx = Phaser.Math.Clamp(x, 60, WORLD - 60);
+      const cy = Phaser.Math.Clamp(y, 60, WORLD - 60);
+      const c = this.chests.create(cx, cy, 'chest_tex').setDepth(7);
+      this.tweens.add({ targets: c, scale: 1.15, yoyo: true, repeat: -1, duration: 420 });
+    }
+
+    onCollectChest(player, chest) {
+      if (!chest.active) return;
+      chest.destroy();
+      this.paused = true;
+      this.physics.pause();
+      SFX.playFever();
+
+      const owned = Object.keys(this.weapons);
+      const picks = [];
+      const cnt = Math.random() < 0.35 ? 2 : 1;
+      for (let i = 0; i < cnt; i++) {
+        const wId = owned[Math.floor(Math.random() * owned.length)];
+        this.addWeapon(wId);
+        const w = WEAPONS[wId];
+        const lv = this.weapons[wId];
+        picks.push(`${w.icon} <b>${lv >= 5 ? w.evoName : w.name}</b> Lv.${lv} 강화!`);
+      }
+      const bonusGems = this.save.vipActive ? 40 : 20;
+      this.runGems += bonusGems;
+      this.save.coins += 150;
+      persist();
+
+      $('chest-rewards').innerHTML = `
+        ${picks.map((p) => `<div class="card-box" style="margin:0;padding:8px;">${p}</div>`).join('')}
+        <div class="card-box" style="margin:0;padding:8px;">🪙 +150 코인 & 💎 +${bonusGems} 보석!</div>
+      `;
+      $('chest-modal').classList.remove('hidden');
+      $('btn-chest-ok').onclick = () => {
+        $('chest-modal').classList.add('hidden');
+        this.paused = false;
+        this.physics.resume();
+      };
+    }
+
+    castLemon() {
+      const target = this.nearestEnemy();
+      const baseAng = target
+        ? Math.atan2(target.y - this.player.y, target.x - this.player.x)
+        : Math.random() * Math.PI * 2;
+      const cnt = 1 + Math.floor(this.weapons.lemon / 2);
+      for (let i = 0; i < cnt; i++) {
+        const a = baseAng + (i - (cnt - 1) / 2) * 0.16;
+        const p = this.projectiles.create(this.player.x, this.player.y, 'lemon_tex').setDepth(11);
+        p.kind = 'pop';
+        p.dmg = (14 + this.weapons.lemon * 5) * this.atkMult;
+        p.setVelocity(Math.cos(a) * 440, Math.sin(a) * 440);
+        this.time.delayedCall(900, () => p.active && p.destroy());
+      }
+    }
+
+    castBalloon() {
+      const tx = Phaser.Math.Clamp(this.player.x + (Math.random() - 0.5) * 200, 60, WORLD - 60);
+      const ty = Phaser.Math.Clamp(this.player.y + (Math.random() - 0.5) * 200, 60, WORLD - 60);
+      const b = this.add.image(tx, ty, 'balloon_tex').setDepth(14).setScale(0.6);
+      this.tweens.add({
+        targets: b,
+        scale: 1.55,
+        duration: 450,
+        onComplete: () => {
+          b.destroy();
+          SFX.playBoing();
+          this.stampSplash(tx, ty, 150, 0xfb7185);
+          this.enemies.getChildren().forEach((e) => {
+            if (Phaser.Math.Distance.Between(tx, ty, e.x, e.y) < 120) {
+              this.damageEnemy(e, (30 + this.weapons.balloon * 11) * this.atkMult, tx, ty, 110);
+            }
+          });
+        },
+      });
+    }
+
+    castNote() {
+      const cnt = 4 + this.weapons.note * 2;
+      for (let i = 0; i < cnt; i++) {
+        const a = (Math.PI * 2 * i) / cnt;
+        const n = this.projectiles.create(this.player.x, this.player.y, 'note_tex').setDepth(11);
+        n.kind = 'pop';
+        n.dmg = (18 + this.weapons.note * 6) * this.atkMult;
+        n.setVelocity(Math.cos(a) * 270, Math.sin(a) * 270);
+        this.time.delayedCall(950, () => n.active && n.destroy());
+      }
+      this.stampSplash(this.player.x, this.player.y, 110, 0xc084fc);
+    }
+
+    castPrism() {
+      const target = this.nearestEnemy();
+      const ang = target
+        ? Math.atan2(target.y - this.player.y, target.x - this.player.x)
+        : Math.random() * Math.PI * 2;
+      const len = 320;
+      const ex = this.player.x + Math.cos(ang) * len;
+      const ey = this.player.y + Math.sin(ang) * len;
+      const beam = this.add.line(0, 0, this.player.x, this.player.y, ex, ey, 0xf472b6, 0.9)
+        .setOrigin(0, 0).setLineWidth(14 + this.weapons.prism * 3).setDepth(13);
+      SFX.playFever();
+      for (let s = 0.2; s <= 1.0; s += 0.25) {
+        this.stampSplash(this.player.x + Math.cos(ang) * len * s, this.player.y + Math.sin(ang) * len * s, 95, PALETTE[Math.floor(Math.random() * PALETTE.length)]);
+      }
+      this.enemies.getChildren().forEach((e) => {
+        const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, e.x, e.y);
+        if (d < len) {
+          const ea = Math.atan2(e.y - this.player.y, e.x - this.player.x);
+          if (Math.abs(Phaser.Math.Angle.Wrap(ea - ang)) < 0.35) {
+            this.damageEnemy(e, (34 + this.weapons.prism * 12) * this.atkMult, this.player.x, this.player.y, 90);
+          }
+        }
+      });
+      this.tweens.add({ targets: beam, alpha: 0, duration: 240, onComplete: () => beam.destroy() });
+    }
+
+    castFan() {
+      const target = this.nearestEnemy();
+      const baseAng = target
+        ? Math.atan2(target.y - this.player.y, target.x - this.player.x)
+        : 0;
+      for (let k = -2; k <= 2; k++) {
+        const a = baseAng + k * 0.22;
+        const p = this.projectiles.create(this.player.x, this.player.y, 'popcorn_tex').setTint(0x10d998).setDepth(11);
+        p.kind = 'pop';
+        p.dmg = (16 + this.weapons.fan * 5) * this.atkMult;
+        p.setVelocity(Math.cos(a) * 320, Math.sin(a) * 320);
+        this.time.delayedCall(650, () => p.active && p.destroy());
+      }
     }
 
     nearestEnemy() {
@@ -1171,7 +1391,8 @@
           $('hud-boss-bar').classList.add('hidden');
           const bossGems = this.save.vipActive ? 40 : 20;
           this.runGems += bossGems;
-          this.showFloatText(e.x, e.y - 40, `💎 +${bossGems} 보스 처치!!`, '#ff2a78', 22);
+          this.spawnChest(e.x, e.y);
+          this.showFloatText(e.x, e.y - 40, `💎 +${bossGems} & 🎁 보물상자!!`, '#ff2a78', 22);
           SFX.playFever();
         }
         e.destroy();
