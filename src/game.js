@@ -1,5 +1,5 @@
 (() => {
-  const { HEROES, WEAPONS, MOBS, STAGES, QUESTS, SECRETS, PALETTE, getSave, persist, getHero, getStage } = window.GameData;
+  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, PALETTE, getSave, persist, getHero, getStage } = window.GameData;
   const SFX = window.SoundFX;
 
   const WORLD = 1800;
@@ -697,8 +697,15 @@
       this.nextBossAt = 45;
       this.nextChestAt = 28;
 
-      // 무기 보유 현황
+      // 무기·패시브·진화 보유 현황 (뱀서식 6+6 슬롯)
+      this.baseAtkMult = this.atkMult;
+      this.baseSpdMult = this.spdMult;
+      this.baseMagnet = this.magnetRadius;
+      this.cdMult = 1.0;
+      this.areaMult = 1.0;
       this.weapons = {};
+      this.passives = {};
+      this.evolved = {};
       this.addWeapon(this.hero.startWeapon);
 
       // 무기 쿨타임 타이머
@@ -923,17 +930,50 @@
     }
 
     addWeapon(id) {
-      this.weapons[id] = (this.weapons[id] || 0) + 1;
+      this.weapons[id] = Math.min(5, (this.weapons[id] || 0) + 1);
       if (!this.save.discoveredWeapons.includes(id)) this.save.discoveredWeapons.push(id);
-      if (this.weapons[id] === 5 && WEAPONS[id].evoName) {
-        SFX.playEvolve();
-        const banner = this.add.text(this.player.x, this.player.y - 54, `✨ 초월 진화! ${WEAPONS[id].evoName}!`, {
-          fontFamily: 'Jua', fontSize: '20px', color: '#ffd400', stroke: '#1e1b4b', strokeThickness: 5
-        }).setOrigin(0.5).setDepth(30);
-        this.tweens.add({ targets: banner, y: banner.y - 45, alpha: 0, duration: 1500, onComplete: () => banner.destroy() });
-      }
       if (id === 'roller' || id === 'shield') this.rebuildRollers();
       this.updateHUD();
+    }
+
+    addPassive(id) {
+      this.passives[id] = Math.min(5, (this.passives[id] || 0) + 1);
+      if (id === 'candy') {
+        this.maxHp += 25;
+        this.hp = Math.min(this.maxHp, this.hp + 25);
+        this.drawHpBar();
+      }
+      this.recalcPassives();
+      this.updateHUD();
+    }
+
+    recalcPassives() {
+      const p = this.passives;
+      this.spdMult = this.baseSpdMult * (1 + (p.sneakers || 0) * 0.15);
+      this.magnetRadius = this.baseMagnet * (1 + (p.magnet || 0) * 0.35);
+      this.cdMult = Math.max(0.55, 1 - (p.hourglass || 0) * 0.08);
+      this.areaMult = 1 + (p.jelly || 0) * 0.15;
+      this.atkMult = this.baseAtkMult * (1 + (p.clover || 0) * 0.15);
+    }
+
+    getEvolvableWeapons() {
+      return Object.keys(this.weapons).filter(
+        (id) => this.weapons[id] >= 5 && !this.evolved[id] && (this.passives[WEAPONS[id].pair] || 0) >= 1
+      );
+    }
+
+    tryEvolveWeapon(id) {
+      const w = WEAPONS[id];
+      if (!w || this.weapons[id] < 5 || this.evolved[id] || !(this.passives[w.pair] >= 1)) return false;
+      this.evolved[id] = true;
+      SFX.playEvolve();
+      const banner = this.add.text(this.player.x, this.player.y - 58, `🌟 초월 진화! ${w.evoName}!`, {
+        fontFamily: 'Jua', fontSize: '20px', color: '#ffd400', stroke: '#1e1b4b', strokeThickness: 5
+      }).setOrigin(0.5).setDepth(30);
+      this.tweens.add({ targets: banner, y: banner.y - 45, alpha: 0, duration: 1600, onComplete: () => banner.destroy() });
+      if (id === 'roller' || id === 'shield') this.rebuildRollers();
+      this.updateHUD();
+      return true;
     }
 
     rebuildRollers() {
@@ -1119,7 +1159,7 @@
 
       // 무기 자동 발사
       const rateBonus = (onPaint ? 1.25 : 1.0) * (this.feverTimer > 0 ? 2.2 : 1.0);
-      this.fireWeapons(dt * rateBonus, time);
+      this.fireWeapons((dt * rateBonus) / (this.cdMult || 1), time);
 
       // 롤러 & 마법방패 위성 회전 & 색칠
       this.rollers.forEach((r, idx) => {
@@ -1268,15 +1308,32 @@
       this.physics.pause();
       SFX.playFever();
 
-      const owned = Object.keys(this.weapons);
       const picks = [];
-      const cnt = Math.random() < 0.35 ? 2 : 1;
-      for (let i = 0; i < cnt; i++) {
-        const wId = owned[Math.floor(Math.random() * owned.length)];
-        this.addWeapon(wId);
-        const w = WEAPONS[wId];
-        const lv = this.weapons[wId];
-        picks.push(`${w.icon} <b>${lv >= 5 ? w.evoName : w.name}</b> Lv.${lv} 강화!`);
+      const evolvable = this.getEvolvableWeapons();
+      if (evolvable.length > 0) {
+        const evoId = evolvable[0];
+        this.tryEvolveWeapon(evoId);
+        const w = WEAPONS[evoId];
+        const p = PASSIVES[w.pair];
+        picks.push(`🌟 <b>[초월 진화!]</b> ${w.icon}+${p.icon} → <b>${w.evoName}</b>!`);
+      } else {
+        const upgradeableW = Object.keys(this.weapons).filter((k) => this.weapons[k] < 5);
+        const upgradeableP = Object.keys(this.passives).filter((k) => this.passives[k] < 5);
+        const cnt = Math.random() < 0.35 ? 2 : 1;
+        for (let i = 0; i < cnt; i++) {
+          if (upgradeableW.length > 0 && (upgradeableP.length === 0 || Math.random() < 0.65)) {
+            const wId = upgradeableW[Math.floor(Math.random() * upgradeableW.length)];
+            this.addWeapon(wId);
+            const w = WEAPONS[wId];
+            picks.push(`${w.icon} <b>${w.name}</b> Lv.${this.weapons[wId]} 강화!`);
+          } else if (upgradeableP.length > 0) {
+            const pId = upgradeableP[Math.floor(Math.random() * upgradeableP.length)];
+            this.addPassive(pId);
+            const p = PASSIVES[pId];
+            picks.push(`${p.icon} <b>${p.name}</b> Lv.${this.passives[pId]} 강화!`);
+          }
+        }
+        if (picks.length === 0) picks.push('🪙 모든 장비가 최대 레벨이에요! 보너스 보석 지급!');
       }
       const bonusGems = this.save.vipActive ? 40 : 20;
       this.runGems += bonusGems;
@@ -1670,29 +1727,88 @@
       this.physics.pause();
       SFX.playLevelUp();
 
-      const allKeys = Object.keys(WEAPONS);
-      const pool = Phaser.Utils.Array.Shuffle([...allKeys]).slice(0, 3);
+      const candidates = [];
+      // 1) 진화 가능 무기
+      this.getEvolvableWeapons().forEach((wId) => {
+        candidates.push({ kind: 'evolve', id: wId });
+      });
+      // 2) 액티브 무기 후보 (6칸 미만이면 신규 허용, 6칸이면 보유만)
+      const wKeys = Object.keys(this.weapons).length < 6 ? Object.keys(WEAPONS) : Object.keys(this.weapons);
+      wKeys.forEach((wId) => {
+        if ((this.weapons[wId] || 0) < 5) candidates.push({ kind: 'weapon', id: wId });
+      });
+      // 3) 패시브 후보 (6칸 미만이면 신규 허용, 6칸이면 보유만)
+      const pKeys = Object.keys(this.passives).length < 6 ? Object.keys(PASSIVES) : Object.keys(this.passives);
+      pKeys.forEach((pId) => {
+        if ((this.passives[pId] || 0) < 5) candidates.push({ kind: 'passive', id: pId });
+      });
+
+      const pool = Phaser.Utils.Array.Shuffle(candidates).slice(0, 3);
       const box = $('levelup-choices');
-      box.innerHTML = pool.map((k) => {
-        const w = WEAPONS[k];
-        const cur = this.weapons[k] || 0;
-        const nextName = cur >= 4 ? w.evoName : w.name;
-        return `
-          <button class="choice-card" data-w="${k}">
-            <div class="choice-ico">${w.icon}</div>
-            <div class="choice-info">
-              <h3>${nextName}</h3>
-              <p>${w.desc}</p>
-            </div>
-            <span class="choice-tag">${cur === 0 ? 'NEW!' : `Lv.${cur + 1}`}</span>
-          </button>
-        `;
-      }).join('');
+      if (pool.length === 0) {
+        box.innerHTML = `<button class="choice-card" data-kind="heal" data-id="heal"><div class="choice-ico">💖</div><div class="choice-info"><h3>달콤한 풀회복</h3><p>체력 전부 회복 + 💎 +15 보너스!</p></div><span class="choice-tag">BONUS</span></button>`;
+      } else {
+        box.innerHTML = pool.map((c) => {
+          if (c.kind === 'evolve') {
+            const w = WEAPONS[c.id];
+            const p = PASSIVES[w.pair];
+            return `
+              <button class="choice-card" data-kind="evolve" data-id="${c.id}" style="border-color:#ffd400;background:linear-gradient(90deg,#fef9c3,#fffbeb);">
+                <div class="choice-ico">${w.icon}</div>
+                <div class="choice-info">
+                  <h3>🌟 ${w.evoName}</h3>
+                  <p>${w.name} Lv.5 + ${p.icon} ${p.name} 조합 초월!</p>
+                  <span class="choice-pair-badge ready">✨ 조합 진화 발동!</span>
+                </div>
+                <span class="choice-tag" style="background:#ffd400;color:#1e1b4b;">초월!</span>
+              </button>
+            `;
+          }
+          if (c.kind === 'weapon') {
+            const w = WEAPONS[c.id];
+            const cur = this.weapons[c.id] || 0;
+            const pair = PASSIVES[w.pair];
+            const hasPair = (this.passives[w.pair] || 0) > 0;
+            return `
+              <button class="choice-card" data-kind="weapon" data-id="${c.id}">
+                <div class="choice-ico">${w.icon}</div>
+                <div class="choice-info">
+                  <h3>${w.name}</h3>
+                  <p>${w.desc}</p>
+                  <span class="choice-pair-badge ${hasPair ? 'ready' : ''}">🔗 진화 짝꿍: ${pair.icon} ${pair.name} ${hasPair ? '(보유중 ✓)' : ''}</span>
+                </div>
+                <span class="choice-tag">${cur === 0 ? 'NEW!' : `Lv.${cur + 1}`}</span>
+              </button>
+            `;
+          }
+          const p = PASSIVES[c.id];
+          const cur = this.passives[c.id] || 0;
+          const matchingOwned = Object.keys(this.weapons).filter((wId) => WEAPONS[wId].pair === c.id).map((wId) => `${WEAPONS[wId].icon}${WEAPONS[wId].name}`);
+          const pairHint = matchingOwned.length > 0
+            ? `<span class="choice-pair-badge ready">✨ 보유 무기 진화 재료 (${matchingOwned.join(', ')})</span>`
+            : `<span class="choice-pair-badge">패시브 · 진화 재료 아이템</span>`;
+          return `
+            <button class="choice-card" data-kind="passive" data-id="${c.id}">
+              <div class="choice-ico">${p.icon}</div>
+              <div class="choice-info">
+                <h3>${p.name}</h3>
+                <p>${p.desc}</p>
+                ${pairHint}
+              </div>
+              <span class="choice-tag" style="background:#38bdf8;">${cur === 0 ? 'NEW!' : `Lv.${cur + 1}`}</span>
+            </button>
+          `;
+        }).join('');
+      }
 
       $('levelup-modal').classList.remove('hidden');
       box.querySelectorAll('.choice-card').forEach((btn) => {
         btn.onclick = () => {
-          this.addWeapon(btn.dataset.w);
+          const { kind, id } = btn.dataset;
+          if (kind === 'evolve') this.tryEvolveWeapon(id);
+          else if (kind === 'weapon') this.addWeapon(id);
+          else if (kind === 'passive') this.addPassive(id);
+          else { this.hp = this.maxHp; this.runGems += 15; }
           $('levelup-modal').classList.add('hidden');
           this.paused = false;
           this.physics.resume();
@@ -1784,9 +1900,30 @@
       $('hud-fever-text').textContent = this.feverTimer > 0
         ? `🌈 레인보우 피버!! (${this.feverTimer.toFixed(1)}s)`
         : `🌈 레인보우 피버 ${Math.round(this.fever)}%`;
-      $('hud-weapons').innerHTML = Object.entries(this.weapons)
-        .map(([k, lv]) => `<span class="w-slot">${WEAPONS[k].icon} ${lv >= 5 ? '★초월' : `Lv.${lv}`}</span>`)
-        .join('');
+      const wEntries = Object.entries(this.weapons);
+      const wSlots = [];
+      for (let i = 0; i < 6; i++) {
+        if (i < wEntries.length) {
+          const [k, lv] = wEntries[i];
+          const isEvo = !!this.evolved[k];
+          wSlots.push(`<div class="vs-slot ${isEvo ? 'evolved' : ''}" title="${isEvo ? WEAPONS[k].evoName : WEAPONS[k].name}">${WEAPONS[k].icon}<span class="vs-slot-lv">${isEvo ? '★' : `Lv.${lv}`}</span></div>`);
+        } else {
+          wSlots.push(`<div class="vs-slot empty"></div>`);
+        }
+      }
+      $('hud-weapons').innerHTML = wSlots.join('');
+
+      const pEntries = Object.entries(this.passives);
+      const pSlots = [];
+      for (let i = 0; i < 6; i++) {
+        if (i < pEntries.length) {
+          const [k, lv] = pEntries[i];
+          pSlots.push(`<div class="vs-slot passive" title="${PASSIVES[k].name}">${PASSIVES[k].icon}<span class="vs-slot-lv">Lv.${lv}</span></div>`);
+        } else {
+          pSlots.push(`<div class="vs-slot empty"></div>`);
+        }
+      }
+      $('hud-passives').innerHTML = pSlots.join('');
     }
   }
 
@@ -1815,6 +1952,17 @@
     if (!activeScene || activeScene.paused) return;
     activeScene.paused = true;
     activeScene.physics.pause();
+    const ownedRows = Object.entries(activeScene.weapons).map(([wId, lv]) => {
+      const w = WEAPONS[wId];
+      const p = PASSIVES[w.pair];
+      const hasP = (activeScene.passives[w.pair] || 0) > 0;
+      const isEvo = !!activeScene.evolved[wId];
+      return `<div class="card-box" style="margin:0 0 6px;padding:7px 10px;font-size:12px;">
+        ${w.icon} <b>${isEvo ? w.evoName : w.name}</b> (Lv.${lv}) + ${p.icon} ${p.name} ${hasP ? '✅' : '⬜'}
+        → <b>${isEvo ? '🌟 초월 완료!' : w.evoName}</b>
+      </div>`;
+    }).join('');
+    $('pause-evo-guide').innerHTML = `<div style="font-size:12px;font-weight:700;margin-bottom:6px;color:#475569;">📖 내 무기 조합 진화표 (무기 Lv.5 + 짝꿍 패시브)</div>${ownedRows}`;
     $('pause-modal').classList.remove('hidden');
   };
   $('btn-resume').onclick = () => {

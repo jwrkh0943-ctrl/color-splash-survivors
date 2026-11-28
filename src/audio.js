@@ -7,13 +7,13 @@ window.SoundFX = (() => {
   let feverMode = false;
 
   const TRACKS = {
-    main: 'assets/audio/bgm_main.mp3?v=11',
-    meadow: 'assets/audio/bgm_meadow.mp3?v=11',
-    beach: 'assets/audio/bgm_beach.mp3?v=11',
-    candy: 'assets/audio/bgm_candy.mp3?v=11',
-    cosmos: 'assets/audio/bgm_cosmos.mp3?v=11',
-    snow: 'assets/audio/bgm_snow.ogg?v=11',
-    castle: 'assets/audio/bgm_castle.ogg?v=11',
+    main: 'assets/audio/bgm_main.ogg?v=12',
+    meadow: 'assets/audio/bgm_meadow.mp3?v=12',
+    beach: 'assets/audio/bgm_beach.mp3?v=12',
+    candy: 'assets/audio/bgm_candy.mp3?v=12',
+    cosmos: 'assets/audio/bgm_cosmos.mp3?v=12',
+    snow: 'assets/audio/bgm_snow.ogg?v=12',
+    castle: 'assets/audio/bgm_castle.ogg?v=12',
   };
 
   const ensureCtx = () => {

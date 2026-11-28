@@ -147,12 +147,22 @@ window.GameData = (() => {
     },
   ];
 
+  const PASSIVES = {
+    sneakers: { id: 'sneakers', icon: '👟', name: '톡톡 운동화', desc: '이동 속도 +15% (최대 Lv.5)' },
+    magnet: { id: 'magnet', icon: '🧲', name: '자석 리본', desc: '보석·물감 흡수 범위 +35%' },
+    hourglass: { id: 'hourglass', icon: '⏱️', name: '마법 모래시계', desc: '모든 무기 공격 쿨타임 -8%' },
+    jelly: { id: 'jelly', icon: '🍓', name: '거인 젤리', desc: '무기 크기·폭발 범위 +15%' },
+    clover: { id: 'clover', icon: '🍀', name: '네잎 브로치', desc: '모든 무기 공격력 +15%' },
+    candy: { id: 'candy', icon: '💖', name: '하트 캔디', desc: '최대 체력 +25 & HP 즉시 회복!' },
+  };
+
   const WEAPONS = {
     hammer: {
       id: 'hammer',
       icon: '🔨',
       name: '대왕 뿅망치',
       evoName: '👑 황금 기가 뿅망치',
+      pair: 'jelly',
       desc: '머리 위에서 거대한 뿅망치가 내려찍어 주변을 넓게 색칠해요!',
     },
     bubble: {
@@ -160,6 +170,7 @@ window.GameData = (() => {
       icon: '🫧',
       name: '비눗방울 총',
       evoName: '🌈 버블 파티 캐논',
+      pair: 'magnet',
       desc: '통통 튀는 비눗방울로 귀여운 먹물들을 가두고 퐁! 터뜨려요.',
     },
     roller: {
@@ -167,6 +178,7 @@ window.GameData = (() => {
       icon: '🖌️',
       name: '무지개 롤러',
       evoName: '🎡 슈퍼 무지개 믹서',
+      pair: 'sneakers',
       desc: '주위를 빙글빙글 돌며 적을 밀어내고 바닥을 쉴 새 없이 칠해요!',
     },
     duck: {
@@ -174,6 +186,7 @@ window.GameData = (() => {
       icon: '🦆',
       name: '튜브 오리 부메랑',
       evoName: '🦢 황금 오리 편대',
+      pair: 'sneakers',
       desc: '꽥꽥 날아가 적을 튕기며 돌아오는 귀여운 러버덕!',
     },
     popcorn: {
@@ -181,6 +194,7 @@ window.GameData = (() => {
       icon: '🍿',
       name: '팝콘 폭탄',
       evoName: '🎇 메가 카라멜 폭죽',
+      pair: 'clover',
       desc: '터질 때마다 고소한 팝콘탄이 4방향으로 2차 폭발해요!',
     },
     lemon: {
@@ -188,6 +202,7 @@ window.GameData = (() => {
       icon: '🍋',
       name: '레몬 물총',
       evoName: '🍹 상큼 스파클링 캐논',
+      pair: 'hourglass',
       desc: '상큼한 레몬 물줄기를 빠른 속도로 연사해 먹물을 씻어내요!',
     },
     balloon: {
@@ -195,6 +210,7 @@ window.GameData = (() => {
       icon: '🎈',
       name: '무지개 풍선',
       evoName: '🎪 카니발 빅뱅 풍선',
+      pair: 'jelly',
       desc: '둥실둥실 떠오르다 팡! 터지며 넓은 범위의 바닥을 칠해요!',
     },
     note: {
@@ -202,6 +218,7 @@ window.GameData = (() => {
       icon: '🎵',
       name: '별빛 음표',
       evoName: '🎶 천상의 심포니 링',
+      pair: 'hourglass',
       desc: '신나는 음표 파동이 사방으로 퍼지며 먹물들을 밀어내요!',
     },
     prism: {
@@ -209,6 +226,7 @@ window.GameData = (() => {
       icon: '🌈',
       name: '프리즘 빔',
       evoName: '✨ 슈프림 오로라 레이저',
+      pair: 'clover',
       desc: '무지개 빛 광선이 화면을 가로지르며 먹물을 한 줄로 녹여요!',
     },
     fan: {
@@ -216,6 +234,7 @@ window.GameData = (() => {
       icon: '🎨',
       name: '붓바람 부채',
       evoName: '🌪️ 레인보우 태풍 붓',
+      pair: 'magnet',
       desc: '커다란 붓을 휘둘러 부채꼴 물감 바람을 날려 보내요!',
     },
     snowball: {
@@ -223,13 +242,15 @@ window.GameData = (() => {
       icon: '❄️',
       name: '눈덩이 포탄',
       evoName: '🧊 블리자드 아발란체',
-      desc: '차가운 눈덩이를 던져 적들을 느리게 만들고 얼려버려요!',
+      pair: 'candy',
+      desc: '차가운 눈덩이를 던져 적들을 느리게 만들고 얼려버요!',
     },
     meteor: {
       id: 'meteor',
       icon: '☄️',
       name: '미니 별똥별',
       evoName: '🌠 슈퍼노바 스타폴',
+      pair: 'clover',
       desc: '반짝이는 별똥별이 떨어져 넓은 범위를 한꺼번에 색칠해요!',
     },
     shield: {
@@ -237,6 +258,7 @@ window.GameData = (() => {
       icon: '🛡️',
       name: '수호 마법 방패',
       evoName: '⚜️ 아서왕의 성광 결계',
+      pair: 'candy',
       desc: '황금 방패들이 주변을 맴돌며 다가오는 먹물을 튕겨내요!',
     },
     thunder: {
@@ -244,6 +266,7 @@ window.GameData = (() => {
       icon: '⚡',
       name: '무지개 번개',
       evoName: '🌩️ 천공의 스톰 브레이커',
+      pair: 'hourglass',
       desc: '하늘에서 무지개 번개가 내려쳐 적들을 연속 감전시켜요!',
     },
   };
@@ -457,6 +480,7 @@ window.GameData = (() => {
   return {
     HEROES,
     WEAPONS,
+    PASSIVES,
     MOBS,
     STAGES,
     QUESTS,
