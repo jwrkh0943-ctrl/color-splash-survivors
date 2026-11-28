@@ -587,6 +587,10 @@
       this.load.image('mob_dust', 'assets/mobs/mob_dust.png');
       this.load.image('mob_octo', 'assets/mobs/mob_octo.png');
       this.load.image('mob_boss', 'assets/mobs/mob_boss.png');
+      this.load.image('tile_meadow', 'assets/tile_meadow.png');
+      this.load.image('tile_beach', 'assets/tile_beach.png');
+      this.load.image('tile_candy', 'assets/tile_candy.png');
+      this.load.image('tile_cosmos', 'assets/tile_cosmos.png');
     }
 
     create() {
@@ -607,26 +611,15 @@
       this.greedMult = (1 + (this.save.upgrades.greed || 0) * 0.15) * this.stage.rewardMult * (this.save.vipActive ? 2.0 : 1.0);
       this.noHitTime = 0;
 
-      // 배경 스케치 타일 + 실시간 페인트 RenderTexture
+      // 고화질 스테이지 지형 타일 + 실시간 페인트 RenderTexture
       this.physics.world.setBounds(0, 0, WORLD, WORLD);
-      const tileKey = `grid_bg_${this.stage.id}`;
-      if (!this.textures.exists(tileKey)) {
-        const g = this.make.graphics({ add: false });
-        g.fillStyle(this.stage.bgA, 1);
-        g.fillRect(0, 0, 90, 90);
-        g.fillStyle(this.stage.bgB, 0.75);
-        g.fillRect(0, 0, 45, 45);
-        g.fillRect(45, 45, 45, 45);
-        g.lineStyle(1.5, this.stage.dot, 0.55);
-        g.strokeRect(0, 0, 90, 90);
-        g.fillStyle(this.stage.dot, 0.5);
-        g.fillCircle(22, 22, 3);
-        g.fillCircle(68, 66, 2.5);
-        g.generateTexture(tileKey, 90, 90);
-        g.destroy();
-      }
-      this.add.tileSprite(WORLD / 2, WORLD / 2, WORLD, WORLD, tileKey);
-      this.spawnStageProps();
+      const tileKey = `tile_${this.stage.id}`;
+      const bgTile = this.add.tileSprite(WORLD / 2, WORLD / 2, WORLD, WORLD, tileKey);
+      bgTile.setTileScale(0.75, 0.75);
+      // 맵 외곽 경계 프레임
+      const border = this.add.graphics().setDepth(2);
+      border.lineStyle(10, 0x1e1b4b, 0.45);
+      border.strokeRect(5, 5, WORLD - 10, WORLD - 10);
       this.paintRT = this.add.renderTexture(0, 0, WORLD, WORLD).setOrigin(0, 0);
       this.paintedCells = new Uint8Array(GRID_N * GRID_N);
       this.paintedCount = 0;
@@ -719,24 +712,6 @@
       this.stampSplash(this.player.x, this.player.y, 85, this.hero.color);
       this.updateHUD();
       SFX.startBGM();
-    }
-
-    spawnStageProps() {
-      const icons = {
-        meadow: ['🌼', '🍀', '🌷', '🌱'],
-        beach: ['⭐', '🐚', '🦀', '🏖️'],
-        candy: ['🍭', '🍩', '🍬', '🧁'],
-        cosmos: ['✨', '🪐', '🔮', '🌟'],
-      }[this.stage.id] || ['🌼', '🍀'];
-      for (let i = 0; i < 80; i++) {
-        const x = 60 + Math.random() * (WORLD - 120);
-        const y = 60 + Math.random() * (WORLD - 120);
-        const ic = icons[i % icons.length];
-        this.add.text(x, y, ic, { fontSize: `${18 + Math.floor(Math.random() * 14)}px` })
-          .setOrigin(0.5)
-          .setAlpha(0.55)
-          .setDepth(1);
-      }
     }
 
     makeProceduralTextures() {
