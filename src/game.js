@@ -62,6 +62,26 @@
     }
   }
 
+  // ---------- 인트로 & 로비 버튼 ----------
+  $('btn-intro-start').onclick = () => {
+    SFX.playLevelUp();
+    SFX.startBGM();
+    $('intro-screen').classList.add('hidden');
+    $('lobby-ui').classList.remove('hidden');
+  };
+
+  $('btn-quick-daily').onclick = () => {
+    const save = getSave();
+    if (save.dailyClaimed) return alert('오늘 출석 보상은 이미 받았어요! 내일 또 오세요 🎁');
+    save.coins += 200;
+    save.gems += 50;
+    save.dailyClaimed = true;
+    persist();
+    SFX.playFever();
+    renderLobby();
+    alert('🎁 출석 보상 지급 완료!\n🪙 +200 코인 & 💎 +50 다이아!');
+  };
+
   $('btn-prev-hero').onclick = () => {
     previewIdx = (previewIdx - 1 + HEROES.length) % HEROES.length;
     SFX.playPop();
@@ -441,10 +461,17 @@
     makeProceduralTextures() {
       if (!this.textures.exists('grid_bg')) {
         const g = this.make.graphics({ add: false });
-        g.fillStyle(0xfefcf3, 1);
+        g.fillStyle(0xf8fdf4, 1);
         g.fillRect(0, 0, 90, 90);
-        g.lineStyle(2, 0xe2e8f0, 0.7);
+        g.fillStyle(0xeef9e8, 0.7);
+        g.fillRect(0, 0, 45, 45);
+        g.fillRect(45, 45, 45, 45);
+        g.lineStyle(1.5, 0xdcf0d4, 0.8);
         g.strokeRect(0, 0, 90, 90);
+        g.fillStyle(0xffd400, 0.35);
+        g.fillCircle(22, 22, 3);
+        g.fillStyle(0xff4d8d, 0.3);
+        g.fillCircle(68, 66, 2.5);
         g.generateTexture('grid_bg', 90, 90);
         g.destroy();
       }
@@ -1046,11 +1073,40 @@
       parent: 'game-container',
       width: 450,
       height: 800,
-      backgroundColor: '#fefcf3',
-      scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+      backgroundColor: '#f8fdf4',
+      scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.NO_CENTER },
       physics: { default: 'arcade', arcade: { debug: false } },
       scene: [BattleScene],
     });
+  };
+
+  $('btn-pause').onclick = () => {
+    if (!activeScene || activeScene.paused) return;
+    activeScene.paused = true;
+    activeScene.physics.pause();
+    $('pause-modal').classList.remove('hidden');
+  };
+  $('btn-resume').onclick = () => {
+    $('pause-modal').classList.add('hidden');
+    if (activeScene) {
+      activeScene.paused = false;
+      activeScene.physics.resume();
+    }
+  };
+  $('btn-pause-sound').onclick = () => {
+    const muted = SFX.toggleMute();
+    $('sound-ico').textContent = muted ? '🔇' : '🔊';
+  };
+  $('btn-pause-quit').onclick = () => {
+    $('pause-modal').classList.add('hidden');
+    $('hud-ui').classList.add('hidden');
+    $('lobby-ui').classList.remove('hidden');
+    if (game) {
+      game.destroy(true);
+      game = null;
+    }
+    SFX.setFever(false);
+    renderLobby();
   };
 
   $('btn-revive').onclick = () => {
