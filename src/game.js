@@ -1349,7 +1349,7 @@
     }
 
     onCollectChest(player, chest) {
-      if (!chest.active) return;
+      if (!chest.active || this.paused) return;
       chest.destroy();
       this.paused = true;
       this.physics.pause();
