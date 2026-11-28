@@ -641,12 +641,11 @@
   });
   $('btn-close-drawer').onclick = () => $('drawer-modal').classList.add('hidden');
 
-  // ---------- Phaser 3 전투 씬 ----------
-  class BattleScene extends Phaser.Scene {
+  // ---------- Phaser 3 프리로드 씬 + 전투 씬 ----------
+  class BootScene extends Phaser.Scene {
     constructor() {
-      super('BattleScene');
+      super('BootScene');
     }
-
     preload() {
       HEROES.forEach((h) => this.load.image(`hero_${h.id}`, h.img));
       this.load.image('mob_ink', 'assets/mobs/mob_ink.png');
@@ -659,6 +658,12 @@
       this.load.image('tile_cosmos', 'assets/tile_cosmos.png?v=11');
       this.load.image('tile_snow', 'assets/tile_snow.png?v=11');
       this.load.image('tile_castle', 'assets/tile_castle.png?v=11');
+    }
+  }
+
+  class BattleScene extends Phaser.Scene {
+    constructor() {
+      super('BattleScene');
     }
 
     create() {
@@ -1720,7 +1725,8 @@
     }
 
     onCollectGem(player, g) {
-      if (!g.active) return;
+      if (!g.active || this.paused) return;
+      g.destroy();
       SFX.playGem();
       if (g.gemType === 'dia') {
         this.runGems += 2;
@@ -1733,7 +1739,6 @@
           this.openLevelUp();
         }
       }
-      g.destroy();
     }
 
     onPlayerHit(player, enemy) {
@@ -1761,14 +1766,29 @@
     }
 
     showFloatText(x, y, msg, color = '#1e1b4b', size = 15) {
-      const t = this.add.text(x, y, msg, {
-        fontFamily: 'Jua',
-        fontSize: `${size}px`,
-        color,
-        stroke: '#ffffff',
-        strokeThickness: 4,
-      }).setOrigin(0.5).setDepth(20);
-      this.tweens.add({ targets: t, y: y - 28, alpha: 0, duration: 520, onComplete: () => t.destroy() });
+      if (!this._floatPool) {
+        this._floatPool = [];
+        for (let i = 0; i < 18; i++) {
+          const obj = this.add.text(-999, -999, '', {
+            fontFamily: 'Jua',
+            fontSize: '16px',
+            color: '#1e1b4b',
+            stroke: '#ffffff',
+            strokeThickness: 3,
+          }).setOrigin(0.5).setDepth(20).setVisible(false).setActive(false);
+          this._floatPool.push(obj);
+        }
+      }
+      const t = this._floatPool.find((o) => !o.active);
+      if (!t) return;
+      t.setText(msg).setColor(color).setFontSize(`${size}px`).setPosition(x, y).setAlpha(1).setVisible(true).setActive(true);
+      this.tweens.add({
+        targets: t,
+        y: y - 28,
+        alpha: 0,
+        duration: 480,
+        onComplete: () => t.setVisible(false).setActive(false),
+      });
     }
 
     openLevelUp() {
@@ -1976,24 +1996,43 @@
     }
   }
 
-  // ---------- 시작 & 부활/로비 복귀 ----------
-  $('btn-play').onclick = () => {
-    $('lobby-ui').classList.add('hidden');
-    $('hud-ui').classList.remove('hidden');
-    $('hud-boss-bar').classList.add('hidden');
-    if (game) {
-      game.destroy(true);
-      game = null;
-    }
+  // ---------- 영구 Phaser 인스턴스 & 페이드 전환 ----------
+  function ensureGame() {
+    if (game) return game;
     game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: 'game-container',
       width: 450,
       height: 800,
-      backgroundColor: '#f8fdf4',
+      backgroundColor: '#140f33',
       scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.NO_CENTER },
       physics: { default: 'arcade', arcade: { debug: false } },
-      scene: [BattleScene],
+      scene: [BootScene, BattleScene],
+    });
+    return game;
+  }
+
+  function fadeTransition(action) {
+    const curtain = $('transition-curtain');
+    curtain.classList.add('active');
+    setTimeout(() => {
+      action();
+      setTimeout(() => curtain.classList.remove('active'), 80);
+    }, 220);
+  }
+
+  // 앱 시작 시 백그라운드 에셋 프리로드!
+  ensureGame();
+
+  // ---------- 시작 & 부활/로비 복귀 ----------
+  $('btn-play').onclick = () => {
+    fadeTransition(() => {
+      $('lobby-ui').classList.add('hidden');
+      $('hud-ui').classList.remove('hidden');
+      $('hud-boss-bar').classList.add('hidden');
+      const g = ensureGame();
+      g.scene.stop('BattleScene');
+      g.scene.start('BattleScene');
     });
   };
 
@@ -2026,15 +2065,19 @@
     $('sound-ico').textContent = muted ? '🔇' : '🔊';
   };
   $('btn-pause-quit').onclick = () => {
-    $('pause-modal').classList.add('hidden');
-    $('hud-ui').classList.add('hidden');
-    $('lobby-ui').classList.remove('hidden');
-    if (game) {
-      game.destroy(true);
-      game = null;
-    }
-    SFX.setFever(false);
-    renderLobby();
+    fadeTransition(() => {
+      $('pause-modal').classList.add('hidden');
+      $('hud-ui').classList.add('hidden');
+      $('lobby-ui').classList.remove('hidden');
+      if (game) {
+        game.scene.stop('BattleScene');
+        game.scene.start('BootScene');
+      }
+      activeScene = null;
+      SFX.setFever(false);
+      SFX.playTrack('main');
+      renderLobby();
+    });
   };
 
   $('btn-revive').onclick = () => {
@@ -2048,15 +2091,18 @@
   };
 
   $('btn-to-lobby').onclick = () => {
-    $('gameover-modal').classList.add('hidden');
-    $('hud-ui').classList.add('hidden');
-    $('lobby-ui').classList.remove('hidden');
-    SFX.playTrack('main');
-    if (game) {
-      game.destroy(true);
-      game = null;
-    }
-    renderLobby();
+    fadeTransition(() => {
+      $('gameover-modal').classList.add('hidden');
+      $('hud-ui').classList.add('hidden');
+      $('lobby-ui').classList.remove('hidden');
+      SFX.playTrack('main');
+      if (game) {
+        game.scene.stop('BattleScene');
+        game.scene.start('BootScene');
+      }
+      activeScene = null;
+      renderLobby();
+    });
   };
 
   renderLobby();
