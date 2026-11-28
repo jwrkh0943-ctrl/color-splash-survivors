@@ -32,6 +32,8 @@
     if (save.bestPaint >= 15 && !save.unlockedStages.includes('beach')) save.unlockedStages.push('beach');
     if ((save.totalBossKills || 0) >= 2 && !save.unlockedStages.includes('candy')) save.unlockedStages.push('candy');
     if ((save.candyBestTime || 0) >= 90 && !save.unlockedStages.includes('cosmos')) save.unlockedStages.push('cosmos');
+    if ((save.totalBossKills || 0) >= 4 && !save.unlockedStages.includes('snow')) save.unlockedStages.push('snow');
+    if (save.bestPaint >= 30 && !save.unlockedStages.includes('castle')) save.unlockedStages.push('castle');
   }
 
   function renderLobby() {
@@ -87,9 +89,13 @@
   }
 
   // ---------- 인트로 & 로비 버튼 ----------
+  $('intro-screen').addEventListener('pointerdown', () => {
+    SFX.playTrack('main');
+  }, { once: true });
+
   $('btn-intro-start').onclick = () => {
     SFX.playLevelUp();
-    SFX.startBGM();
+    SFX.playTrack('main');
     $('intro-screen').classList.add('hidden');
     $('lobby-ui').classList.remove('hidden');
   };
@@ -174,6 +180,17 @@
     } else if (tab === 'shop') {
       title.textContent = '💎 스페셜 혜자 상점';
       body.innerHTML = `
+        <div class="card-box" style="background:linear-gradient(135deg,#fee2e2,#fef08a);border:3px solid #ef4444;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div>
+              <div style="font-size:16px;color:#b91c1c;">🚫 광고 제거 + ⚡ 2배 부스트 패스 <span style="background:#ef4444;color:#fff;padding:1px 6px;border-radius:999px;font-size:11px;">₩3,900 특가</span></div>
+              <div style="font-size:12px;color:#475569;">모든 광고 평생 스킵 + 영구 코인/젬 2배 + 이속 +15%!</div>
+            </div>
+            <button class="btn-cartoon ${save.noAdsBoost ? 'btn-mint' : 'btn-pink'}" id="buy-noads-boost" ${save.noAdsBoost ? 'disabled' : ''}>
+              ${save.noAdsBoost ? '적용 중 ✓' : '₩3,900 활성화'}
+            </button>
+          </div>
+        </div>
         <div class="card-box" style="background:linear-gradient(135deg,#fff0f6,#fef08a);border-color:#ff2a78;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
@@ -204,6 +221,18 @@
           </div>
         </div>
       `;
+      if (!save.noAdsBoost) {
+        $('buy-noads-boost').onclick = () => {
+          save.noAdsBoost = true;
+          save.gems += 300;
+          save.shopCount = (save.shopCount || 0) + 1;
+          persist();
+          SFX.playEvolve();
+          renderLobby();
+          openDrawer('shop');
+          alert('🎉 광고 제거 + 영구 2배 부스트 패스 활성화!\n보너스 💎 300개도 즉시 지급되었습니다!');
+        };
+      }
       $('buy-first-charge').onclick = () => {
         const mult = save.firstChargeUsed ? 1 : 3;
         save.gems += 500 * mult;
@@ -591,6 +620,8 @@
       this.load.image('tile_beach', 'assets/tile_beach.png');
       this.load.image('tile_candy', 'assets/tile_candy.png');
       this.load.image('tile_cosmos', 'assets/tile_cosmos.png');
+      this.load.image('tile_snow', 'assets/tile_snow.png');
+      this.load.image('tile_castle', 'assets/tile_castle.png');
     }
 
     create() {
@@ -604,11 +635,13 @@
       const vipAtk = this.save.vipActive ? 1.15 : 1.0;
       const secAtk = (this.save.secretsUnlocked || []).includes('sec_boss3') ? 1.15 : 1.0;
       const secSpd = (this.save.secretsUnlocked || []).includes('sec_nohit') ? 1.1 : 1.0;
+      const boostSpd = this.save.noAdsBoost ? 1.15 : 1.0;
+      const boostGreed = this.save.noAdsBoost ? 2.0 : 1.0;
       this.paintBonusMult = (this.save.secretsUnlocked || []).includes('sec_paint40') ? 1.2 : 1.0;
       this.atkMult = this.hero.atkMult * (1 + (this.heroLv - 1) * 0.12) * (1 + (this.save.upgrades.atk || 0) * 0.1) * vipAtk * secAtk;
-      this.spdMult = this.hero.spdMult * (1 + (this.save.upgrades.spd || 0) * 0.06) * secSpd;
+      this.spdMult = this.hero.spdMult * (1 + (this.save.upgrades.spd || 0) * 0.06) * secSpd * boostSpd;
       this.magnetRadius = 115 * (1 + (this.save.upgrades.magnet || 0) * 0.2);
-      this.greedMult = (1 + (this.save.upgrades.greed || 0) * 0.15) * this.stage.rewardMult * (this.save.vipActive ? 2.0 : 1.0);
+      this.greedMult = (1 + (this.save.upgrades.greed || 0) * 0.15) * this.stage.rewardMult * (this.save.vipActive ? 2.0 : 1.0) * boostGreed;
       this.noHitTime = 0;
 
       // 고화질 스테이지 지형 타일 + 실시간 페인트 RenderTexture
@@ -667,7 +700,7 @@
       this.addWeapon(this.hero.startWeapon);
 
       // 무기 쿨타임 타이머
-      this.wTimers = { hammer: 0, bubble: 0, duck: 0, popcorn: 0, lemon: 0, balloon: 0, note: 0, prism: 0, fan: 0 };
+      this.wTimers = { hammer: 0, bubble: 0, duck: 0, popcorn: 0, lemon: 0, balloon: 0, note: 0, prism: 0, fan: 0, snowball: 0, meteor: 0, thunder: 0 };
 
       // 입력 (키보드 + 터치 가상 조이스틱)
       this.cursors = this.input.keyboard.createCursorKeys();
@@ -711,7 +744,7 @@
       // 시작 시 중앙 깔끔한 스플래시 한 방
       this.stampSplash(this.player.x, this.player.y, 85, this.hero.color);
       this.updateHUD();
-      SFX.startBGM();
+      SFX.playTrack(this.stage.id);
     }
 
     makeProceduralTextures() {
@@ -890,20 +923,41 @@
     addWeapon(id) {
       this.weapons[id] = (this.weapons[id] || 0) + 1;
       if (!this.save.discoveredWeapons.includes(id)) this.save.discoveredWeapons.push(id);
-      if (id === 'roller') this.rebuildRollers();
+      if (this.weapons[id] === 5 && WEAPONS[id].evoName) {
+        SFX.playEvolve();
+        const banner = this.add.text(this.player.x, this.player.y - 54, `✨ 초월 진화! ${WEAPONS[id].evoName}!`, {
+          fontFamily: 'Jua', fontSize: '20px', color: '#ffd400', stroke: '#1e1b4b', strokeThickness: 5
+        }).setOrigin(0.5).setDepth(30);
+        this.tweens.add({ targets: banner, y: banner.y - 45, alpha: 0, duration: 1500, onComplete: () => banner.destroy() });
+      }
+      if (id === 'roller' || id === 'shield') this.rebuildRollers();
       this.updateHUD();
     }
 
     rebuildRollers() {
       this.rollers.forEach((r) => r.destroy());
       this.rollers = [];
-      const lv = this.weapons.roller || 0;
-      const cnt = Math.min(6, 1 + lv);
+      const rLv = this.weapons.roller || 0;
+      const sLv = this.weapons.shield || 0;
+      const cnt = Math.min(6, rLv > 0 ? 1 + rLv : 0);
       for (let i = 0; i < cnt; i++) {
         const cont = this.add.container(this.player.x, this.player.y).setDepth(11);
         const body = this.add.rectangle(0, 0, 28, 14, PALETTE[i % PALETTE.length]).setStrokeStyle(2.5, 0x1e1b4b);
         cont.add(body);
         cont.angleOffset = (Math.PI * 2 * i) / cnt;
+        cont.rad = 76;
+        cont.dmgBase = 14 + rLv * 6;
+        cont.hitMap = new Map();
+        this.rollers.push(cont);
+      }
+      const sCnt = Math.min(6, sLv > 0 ? 1 + sLv : 0);
+      for (let i = 0; i < sCnt; i++) {
+        const cont = this.add.container(this.player.x, this.player.y).setDepth(12);
+        const shield = this.add.circle(0, 0, 14, 0xfbbf24).setStrokeStyle(3, 0x1e1b4b);
+        cont.add(shield);
+        cont.angleOffset = (Math.PI * 2 * i) / sCnt;
+        cont.rad = 104;
+        cont.dmgBase = 18 + sLv * 7;
         cont.hitMap = new Map();
         this.rollers.push(cont);
       }
@@ -1002,11 +1056,12 @@
       const rateBonus = (onPaint ? 1.25 : 1.0) * (this.feverTimer > 0 ? 2.2 : 1.0);
       this.fireWeapons(dt * rateBonus, time);
 
-      // 롤러 위성 회전 & 색칠
+      // 롤러 & 마법방패 위성 회전 & 색칠
       this.rollers.forEach((r, idx) => {
         const ang = time * 0.0045 * (this.feverTimer > 0 ? 1.8 : 1) + r.angleOffset;
-        const rx = this.player.x + Math.cos(ang) * 76;
-        const ry = this.player.y + Math.sin(ang) * 76;
+        const rad = r.rad || 76;
+        const rx = this.player.x + Math.cos(ang) * rad;
+        const ry = this.player.y + Math.sin(ang) * rad;
         r.setPosition(rx, ry).setRotation(ang + Math.PI / 2);
         if (Math.random() < 0.25) this.stampSplash(rx, ry, 42, PALETTE[idx % PALETTE.length]);
         this.enemies.getChildren().forEach((e) => {
@@ -1014,7 +1069,7 @@
             const last = r.hitMap.get(e) || 0;
             if (time - last > 350) {
               r.hitMap.set(e, time);
-              this.damageEnemy(e, (14 + (this.weapons.roller || 1) * 6) * this.atkMult, rx, ry);
+              this.damageEnemy(e, (r.dmgBase || 18) * this.atkMult, rx, ry);
             }
           }
         });
@@ -1109,6 +1164,27 @@
         if (this.wTimers.fan <= 0) {
           this.wTimers.fan = Math.max(0.6, 1.35 - this.weapons.fan * 0.11);
           this.castFan();
+        }
+      }
+      if (this.weapons.snowball) {
+        this.wTimers.snowball -= dt;
+        if (this.wTimers.snowball <= 0) {
+          this.wTimers.snowball = Math.max(0.45, 1.15 - this.weapons.snowball * 0.1);
+          this.castSnowball();
+        }
+      }
+      if (this.weapons.meteor) {
+        this.wTimers.meteor -= dt;
+        if (this.wTimers.meteor <= 0) {
+          this.wTimers.meteor = Math.max(0.85, 1.85 - this.weapons.meteor * 0.15);
+          this.castMeteor();
+        }
+      }
+      if (this.weapons.thunder) {
+        this.wTimers.thunder -= dt;
+        if (this.wTimers.thunder <= 0) {
+          this.wTimers.thunder = Math.max(0.7, 1.65 - this.weapons.thunder * 0.13);
+          this.castThunder();
         }
       }
     }
@@ -1242,6 +1318,60 @@
         p.dmg = (16 + this.weapons.fan * 5) * this.atkMult;
         p.setVelocity(Math.cos(a) * 320, Math.sin(a) * 320);
         this.time.delayedCall(650, () => p.active && p.destroy());
+      }
+    }
+
+    castSnowball() {
+      const lv = this.weapons.snowball;
+      const count = lv >= 5 ? 3 : 1;
+      for (let i = 0; i < count; i++) {
+        const target = this.nearestEnemy();
+        const baseA = target ? Math.atan2(target.y - this.player.y, target.x - this.player.x) : Math.random() * Math.PI * 2;
+        const a = baseA + (i - (count - 1) / 2) * 0.26;
+        const p = this.projectiles.create(this.player.x, this.player.y, 'bubble_tex').setTint(0x7dd3fc).setScale(1.15).setDepth(11);
+        p.kind = 'pop';
+        p.dmg = (18 + lv * 6) * this.atkMult;
+        p.setVelocity(Math.cos(a) * 290, Math.sin(a) * 290);
+        this.time.delayedCall(900, () => p.active && p.destroy());
+      }
+    }
+
+    castMeteor() {
+      const lv = this.weapons.meteor;
+      const count = lv >= 5 ? 4 : (lv >= 3 ? 2 : 1);
+      for (let i = 0; i < count; i++) {
+        const mx = this.player.x + Phaser.Math.Between(-150, 150);
+        const my = this.player.y + Phaser.Math.Between(-150, 150);
+        const warn = this.add.circle(mx, my, 46, 0x4ade80, 0.25).setStrokeStyle(2, 0x16a34a).setDepth(4);
+        this.time.delayedCall(260, () => {
+          warn.destroy();
+          if (!this.scene.isActive()) return;
+          const rad = lv >= 5 ? 115 : 85;
+          this.paintAt(mx, my, rad * 0.72);
+          SFX.playBoom();
+          const boom = this.add.circle(mx, my, 18, 0x4ade80, 0.7).setDepth(14);
+          this.tweens.add({ targets: boom, scale: rad / 18, alpha: 0, duration: 280, onComplete: () => boom.destroy() });
+          this.enemies.getChildren().forEach((e) => {
+            if (Phaser.Math.Distance.Between(mx, my, e.x, e.y) <= rad) {
+              this.damageEnemy(e, (28 + lv * 8) * this.atkMult, mx, my, 120);
+            }
+          });
+        });
+      }
+    }
+
+    castThunder() {
+      const lv = this.weapons.thunder;
+      const list = this.enemies.getChildren().slice();
+      if (!list.length) return;
+      const hits = Math.min(list.length, lv >= 5 ? 5 : 2 + Math.floor(lv / 2));
+      for (let i = 0; i < hits; i++) {
+        const e = list[Math.floor(Math.random() * list.length)];
+        if (!e || !e.active) continue;
+        const bolt = this.add.line(0, 0, e.x, e.y - 160, e.x, e.y, 0xe879f9, 0.95).setOrigin(0, 0).setLineWidth(5).setDepth(15);
+        this.tweens.add({ targets: bolt, alpha: 0, duration: 220, onComplete: () => bolt.destroy() });
+        this.paintAt(e.x, e.y, 44);
+        this.damageEnemy(e, (26 + lv * 9) * this.atkMult, e.x, e.y - 20, 80);
       }
     }
 
@@ -1533,6 +1663,33 @@
         <div>🫧 처치: <b>${this.kills}마리</b></div>
         <div>🪙 획득: <b>+${earnedCoins}</b> (💎 +${this.runGems})</div>
       `;
+      const offerWrap = $('go-offer-wrap');
+      if (offerWrap) {
+        if (save.noAdsBoost) {
+          offerWrap.innerHTML = `<div style="background:#dcfce7;border:2px solid #16a34a;border-radius:12px;padding:8px;font-size:12px;color:#15803d;margin-bottom:8px;">⚡ <b>광고제거 + 2배 부스트 적용 중!</b> 모든 보상 2배로 지급됨!</div>`;
+        } else {
+          offerWrap.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
+              <button class="btn-cartoon btn-yellow" id="btn-go-ad2x" style="width:100%;font-size:13px;">📺 광고 보고 코인 2배 받기 (+${earnedCoins} 🪙)</button>
+              <button class="btn-cartoon btn-pink" id="btn-go-noads" style="width:100%;font-size:13px;">🚫 광고 평생 제거 + 영구 2배 부스트 (₩3,900)</button>
+            </div>
+          `;
+          $('btn-go-ad2x').onclick = () => {
+            save.coins += earnedCoins;
+            persist(); SFX.playFever();
+            $('btn-go-ad2x').disabled = true;
+            $('btn-go-ad2x').textContent = `✓ 코인 2배 지급 완료! (+${earnedCoins} 🪙)`;
+          };
+          $('btn-go-noads').onclick = () => {
+            save.noAdsBoost = true;
+            save.coins += earnedCoins;
+            save.gems += 300;
+            save.shopCount = (save.shopCount || 0) + 1;
+            persist(); SFX.playEvolve();
+            offerWrap.innerHTML = `<div style="background:#dcfce7;border:2px solid #16a34a;border-radius:12px;padding:8px;font-size:12px;color:#15803d;margin-bottom:8px;">🎉 <b>패스 활성화 완료!</b> 보상 2배 + 💎300 지급!</div>`;
+          };
+        }
+      }
       $('gameover-modal').classList.remove('hidden');
     }
 
@@ -1549,7 +1706,7 @@
         ? `🌈 레인보우 피버!! (${this.feverTimer.toFixed(1)}s)`
         : `🌈 레인보우 피버 ${Math.round(this.fever)}%`;
       $('hud-weapons').innerHTML = Object.entries(this.weapons)
-        .map(([k, lv]) => `<span class="w-slot">${WEAPONS[k].icon} Lv.${lv}</span>`)
+        .map(([k, lv]) => `<span class="w-slot">${WEAPONS[k].icon} ${lv >= 5 ? '★초월' : `Lv.${lv}`}</span>`)
         .join('');
     }
   }
@@ -1618,6 +1775,7 @@
     $('gameover-modal').classList.add('hidden');
     $('hud-ui').classList.add('hidden');
     $('lobby-ui').classList.remove('hidden');
+    SFX.playTrack('main');
     if (game) {
       game.destroy(true);
       game = null;

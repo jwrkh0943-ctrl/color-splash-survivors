@@ -1,9 +1,20 @@
-// 실제 CC0 경쾌한 MP3 BGM + Web Audio 웃긴 효과음 엔진
+// 스테이지별 고음질 CC0 BGM + Web Audio 효과음 엔진
 window.SoundFX = (() => {
   let ctx = null;
   let muted = false;
   let bgm = null;
+  let currentTrack = null;
   let feverMode = false;
+
+  const TRACKS = {
+    main: 'assets/audio/bgm_main.mp3',
+    meadow: 'assets/audio/bgm_meadow.ogg',
+    beach: 'assets/audio/bgm_beach.mp3',
+    candy: 'assets/audio/bgm_candy.mp3',
+    cosmos: 'assets/audio/bgm_cosmos.mp3',
+    snow: 'assets/audio/bgm_snow.mp3',
+    castle: 'assets/audio/bgm_castle.mp3',
+  };
 
   const ensureCtx = () => {
     if (!ctx) {
@@ -14,13 +25,26 @@ window.SoundFX = (() => {
     return ctx;
   };
 
-  const ensureBGM = () => {
-    if (!bgm) {
-      bgm = new Audio('assets/audio/bgm_main.mp3');
-      bgm.loop = true;
-      bgm.volume = 0.42;
+  const playTrack = (trackId = 'main') => {
+    ensureCtx();
+    const src = TRACKS[trackId] || TRACKS.main;
+    if (currentTrack === trackId && bgm) {
+      bgm.muted = muted;
+      bgm.playbackRate = feverMode ? 1.14 : 1.0;
+      if (bgm.paused) bgm.play().catch(() => {});
+      return;
     }
-    return bgm;
+    if (bgm) {
+      bgm.pause();
+      bgm.currentTime = 0;
+    }
+    currentTrack = trackId;
+    bgm = new Audio(src);
+    bgm.loop = true;
+    bgm.volume = trackId === 'main' ? 0.42 : 0.38;
+    bgm.muted = muted;
+    bgm.playbackRate = feverMode ? 1.14 : 1.0;
+    bgm.play().catch(() => {});
   };
 
   const tone = (freq, dur, type = 'triangle', vol = 0.14, slideTo = null) => {
@@ -41,13 +65,7 @@ window.SoundFX = (() => {
     osc.stop(now + dur);
   };
 
-  const startBGM = () => {
-    ensureCtx();
-    const b = ensureBGM();
-    b.muted = muted;
-    b.playbackRate = feverMode ? 1.15 : 1.0;
-    b.play().catch(() => {});
-  };
+  const startBGM = (trackId) => playTrack(trackId || currentTrack || 'main');
 
   const stopBGM = () => {
     if (bgm) bgm.pause();
@@ -55,7 +73,7 @@ window.SoundFX = (() => {
 
   const setFever = (isFever) => {
     feverMode = isFever;
-    if (bgm) bgm.playbackRate = isFever ? 1.15 : 1.0;
+    if (bgm) bgm.playbackRate = isFever ? 1.14 : 1.0;
   };
 
   return {
@@ -65,6 +83,7 @@ window.SoundFX = (() => {
       return muted;
     },
     isMuted: () => muted,
+    playTrack,
     startBGM,
     stopBGM,
     setFever,
@@ -78,6 +97,12 @@ window.SoundFX = (() => {
     playGem: () => tone(880, 0.08, 'triangle', 0.09, 1320),
     playLevelUp: () => {
       [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.13), i * 75));
+    },
+    playEvolve: () => {
+      [587, 740, 880, 1175, 1480].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'sine', 0.16), i * 65));
+    },
+    playBossWarn: () => {
+      [330, 220, 330, 220].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'sawtooth', 0.13), i * 160));
     },
     playFever: () => {
       [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => tone(f, 0.2, 'sine', 0.15), i * 60));
