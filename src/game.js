@@ -31,6 +31,8 @@
   let runArcanas = [];
   let warnTimer = null;
   let currentDrawerTab = null;
+  let shopTab = 'gems';
+  let recordTab = 'quest';
 
   // 하단 토스트 안내
   function showToast(msg) {
@@ -197,10 +199,13 @@
     renderLobby();
   };
 
-  $('btn-sound-toggle').onclick = () => {
-    const muted = SFX.toggleMute();
-    $('sound-ico').textContent = muted ? '🔇' : '🔊';
-  };
+  const btnMenu = $('btn-open-menu');
+  if (btnMenu) {
+    btnMenu.onclick = () => {
+      SFX.playPop();
+      openDrawer('menu');
+    };
+  }
 
   $('btn-stage-select').onclick = () => {
     SFX.playPop();
@@ -229,269 +234,46 @@
   // ---------- 드로어 (뽑기 / 상점 / 성장 / 패스) ----------
   function openDrawer(tab) {
     const save = getSave();
+    if (tab === 'vip' || tab === 'pass') { shopTab = tab; tab = 'shop'; }
     const modal = $('drawer-modal');
     const title = $('drawer-title');
     const body = $('drawer-body');
     currentDrawerTab = tab;
     modal.classList.remove('hidden');
+    // v18 UI 다이어트: 진입점만 통합 (상점 ← 광고제거·VIP·패스 / 기록 ← 퀘스트·도감·비밀)
+    if (tab === 'quest' || tab === 'codex' || tab === 'secret') { recordTab = tab; tab = 'records'; }
+    if (tab === 'records') {
+      title.textContent = t('drawer.recordsTitle');
+      renderRecords(save, body);
+      return;
+    }
+    if (tab === 'shop') {
+      title.textContent = t('drawer.shopTitle');
+      renderShop(save, body);
+      return;
+    }
+    if (tab === 'menu') {
+      title.textContent = t('drawer.menuTitle');
+      renderMenu(body);
+      return;
+    }
+
 
     if (tab === 'gacha') {
       title.textContent = t('drawer.gachaTitle');
       body.innerHTML = `
-        <div class="card-box" style="text-align:center;">
-          <div style="font-size:13px;color:#475569;margin-bottom:6px;">
-            ${t('gacha.pity', { p: save.pity })}
-          </div>
-          <img src="assets/chars/hero_aurora.png" style="width:96px;height:96px;object-fit:contain;" />
-          <div style="font-size:12px;color:#9333ea;margin:6px 0;">
-            ${t('gacha.dup')}
-          </div>
-          <div style="display:flex;gap:8px;justify-content:center;margin-top:10px;">
+        <div class="card-box" style="text-align:center;padding:22px 16px;">
+          <p class="pick-desc" style="margin-bottom:12px;">${t('gacha.pity', { p: save.pity })}</p>
+          <img src="assets/chars/hero_aurora.png" style="width:92px;height:92px;object-fit:contain;" />
+          <div style="display:flex;gap:8px;justify-content:center;margin-top:16px;">
             <button class="btn-cartoon btn-blue" id="gacha-1">${t('gacha.one')}</button>
             <button class="btn-cartoon btn-pink" id="gacha-5">${t('gacha.five')}</button>
           </div>
         </div>
-        <div class="card-box" style="font-size:12px;color:#475569;">
-          ${t('gacha.rate')}
-        </div>
+        <p class="pick-desc" style="text-align:center;margin-top:14px;font-size:11px;">${t('gacha.rateShort')}</p>
       `;
       $('gacha-1').onclick = () => runGacha(1, 100);
       $('gacha-5').onclick = () => runGacha(5, 450);
-    } else if (tab === 'shop') {
-      title.textContent = t('drawer.shopTitle');
-      const firstTag = save.firstChargeUsed ? '' : `<span style="background:#ff2a78;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">${t('shop.firstDouble')}</span>`;
-      const gemMult = save.firstChargeUsed ? 1 : 2;
-      body.innerHTML = `
-        <div class="shop-notice">
-          <b>${t('shop.notice')}</b>
-          <span>${t('shop.noticeSub')}</span>
-        </div>
-        <div class="card-box" style="background:linear-gradient(135deg,#fee2e2,#fef08a);border:3px solid #ef4444;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <div>
-              <div style="font-size:15px;color:#b91c1c;">${t('shop.noAdsTitle')} <span style="background:#ef4444;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">${t('shop.best')}</span></div>
-              <div style="font-size:12px;color:#475569;">${t('shop.noAdsDesc')}</div>
-              <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${t('shop.priceLater', { price: t('shop.noAdsPrice') })}</div>
-            </div>
-            <button class="btn-cartoon ${save.noAdsBoost ? 'btn-mint' : 'btn-pink'}" id="buy-noads-boost" style="white-space:nowrap;" ${save.noAdsBoost ? 'disabled' : ''}>
-              ${save.noAdsBoost ? t('shop.noAdsApplied') : t('shop.trialFree')}
-            </button>
-          </div>
-        </div>
-        <div class="card-box" style="background:linear-gradient(135deg,#fffbeb,#e0f2fe);border:2.5px solid #38bdf8;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <div>
-              <div style="font-size:15px;">${t('shop.starterTitle')} <span style="background:#0284c7;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">${t('shop.starterOnce')}</span></div>
-              <div style="font-size:12px;color:#475569;">${t('shop.starterDesc')}</div>
-              <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${t('shop.priceLater', { price: t('shop.starterPrice') })}</div>
-            </div>
-            <button class="btn-cartoon btn-blue" id="buy-starter" style="white-space:nowrap;" ${save.starterClaimed ? 'disabled' : ''}>
-              ${save.starterClaimed ? t('shop.starterDone') : t('shop.trialFree')}
-            </button>
-          </div>
-        </div>
-        <div class="card-box">
-          <div style="font-size:14px;font-weight:700;margin-bottom:8px;">${t('shop.gemTitle', { tag: firstTag })}</div>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
-            <button class="btn-cartoon btn-blue shop-gem-btn" data-gems="${300 * gemMult}" data-price="₩1,500" style="padding:8px 4px;font-size:12px;">💎 ${300 * gemMult}<br><small>${t('shop.trialFree')}</small></button>
-            <button class="btn-cartoon btn-pink shop-gem-btn" data-gems="${1000 * gemMult}" data-price="₩4,900" style="padding:8px 4px;font-size:12px;">💎 ${1000 * gemMult}<br><small>${t('shop.trialFree')}</small></button>
-            <button class="btn-cartoon btn-yellow shop-gem-btn" data-gems="${3000 * gemMult}" data-price="₩11,900" style="padding:8px 4px;font-size:12px;">💎 ${3000 * gemMult}<br><small>${t('shop.trialFree')}</small></button>
-          </div>
-          <div style="font-size:10px;color:#94a3b8;margin-top:6px;text-align:center;">${t('shop.priceLater', { price: '₩1,500 · ₩4,900 · ₩11,900' })}</div>
-        </div>
-        <div class="card-box">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <div>
-              <div style="font-size:15px;">${t('shop.vaultTitle')}</div>
-              <div style="font-size:12px;color:#475569;">${t('shop.vaultDesc')}</div>
-            </div>
-            <button class="btn-cartoon btn-yellow" id="buy-coins">${t('shop.vaultBtn')}</button>
-          </div>
-        </div>
-      `;
-      if (!save.noAdsBoost) {
-        $('buy-noads-boost').onclick = () => {
-          save.noAdsBoost = true;
-          save.gems += 300;
-          save.shopCount = (save.shopCount || 0) + 1;
-          persist();
-          SFX.playEvolve();
-          renderLobby();
-          openDrawer('shop');
-          showToast(t('shop.trialApplied'));
-        };
-      }
-      if (!save.starterClaimed) {
-        $('buy-starter').onclick = () => {
-          save.gems += 500;
-          save.coins += 1000;
-          save.starterClaimed = true;
-          save.shopCount = (save.shopCount || 0) + 1;
-          persist();
-          SFX.playFever();
-          renderLobby();
-          openDrawer('shop');
-          showToast(t('shop.trialApplied'));
-        };
-      }
-      body.querySelectorAll('.shop-gem-btn').forEach((btn) => {
-        btn.onclick = () => {
-          const g = Number(btn.dataset.gems);
-          save.gems += g;
-          save.firstChargeUsed = true;
-          save.shopCount = (save.shopCount || 0) + 1;
-          persist();
-          SFX.playFever();
-          renderLobby();
-          openDrawer('shop');
-          showToast(t('shop.trialApplied'));
-        };
-      });
-      $('buy-coins').onclick = () => {
-        if (save.gems < 50) return alert(t('shop.needGems'));
-        save.gems -= 50;
-        save.coins += 600;
-        persist();
-        SFX.playGem();
-        renderLobby();
-        openDrawer('shop');
-      };
-    } else if (tab === 'vip') {
-      title.textContent = t('drawer.vipTitle');
-      body.innerHTML = `
-        <div class="card-box" style="background:linear-gradient(135deg,#fef08a,#fffbeb);text-align:center;">
-          <div style="font-size:32px;">👑</div>
-          <h3 style="margin:4px 0;">${t('vip.title')}</h3>
-          <p style="font-size:13px;color:#475569;margin:0 0 10px;">
-            ${t('vip.desc')}
-          </p>
-          <button class="btn-cartoon ${save.vipActive ? 'btn-mint' : 'btn-pink'}" id="btn-activate-vip" ${save.vipActive ? 'disabled' : ''}>
-            ${save.vipActive ? t('vip.active') : t('vip.activate')}
-          </button>
-        </div>
-      `;
-      if (!save.vipActive) {
-        $('btn-activate-vip').onclick = () => {
-          save.vipActive = true;
-          save.gems += 500;
-          save.coins += 1000;
-          save.shopCount = (save.shopCount || 0) + 1;
-          persist();
-          SFX.playFever();
-          renderLobby();
-          openDrawer('vip');
-        };
-      }
-    } else if (tab === 'quest') {
-      title.textContent = t('drawer.questTitle');
-      body.innerHTML = QUESTS.map((q) => {
-        const cur = Math.min(q.target, getQuestStat(save, q.stat));
-        const ok = cur >= q.target;
-        const claimed = save.questClaims.includes(q.id);
-        const reward = `${q.rewardGems ? `💎${q.rewardGems} ` : ''}${q.rewardCoins ? `🪙${q.rewardCoins}` : ''}`;
-        return `
-          <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <div>
-              <div style="font-size:15px;">${q.icon} ${L(q, 'title')}</div>
-              <div style="font-size:12px;color:#475569;">${t('quest.progress', { cur, target: q.target, reward })}</div>
-            </div>
-            <button class="btn-cartoon ${ok && !claimed ? 'btn-mint' : ''} q-claim" data-id="${q.id}" ${!ok || claimed ? 'disabled' : ''}>
-              ${claimed ? t('quest.done') : ok ? t('quest.claim') : t('quest.going')}
-            </button>
-          </div>
-        `;
-      }).join('');
-      body.querySelectorAll('.q-claim').forEach((b) => {
-        b.onclick = () => {
-          const q = QUESTS.find((x) => x.id === b.dataset.id);
-          if (!q || save.questClaims.includes(q.id)) return;
-          save.gems += q.rewardGems;
-          save.coins += q.rewardCoins;
-          save.questClaims.push(q.id);
-          persist();
-          SFX.playFever();
-          renderLobby();
-          openDrawer('quest');
-        };
-      });
-    } else if (tab === 'codex') {
-      title.textContent = t('drawer.codexTitle');
-      const heroHtml = HEROES.map((h) => {
-        const ok = save.unlocked.includes(h.id);
-        return `<div style="text-align:center;background:#fff;border:2.5px solid #1e1b4b;border-radius:12px;padding:8px;">
-          <img src="${h.img}" style="width:52px;height:52px;object-fit:contain;${ok ? '' : 'filter:brightness(0.15);'}" />
-          <div style="font-size:12px;">${ok ? L(h).split(' ')[0] : '???'}</div>
-        </div>`;
-      }).join('');
-      const wepHtml = Object.values(WEAPONS).map((w) => {
-        const ok = (save.discoveredWeapons || []).includes(w.id);
-        return `<div class="card-box" style="padding:8px 10px;margin-bottom:6px;font-size:13px;">
-          <b>${w.icon} ${ok ? L(w) : '???'}</b> → <span style="color:#9333ea;">${ok ? L(w, 'evoName') : t('codex.evoNotFound')}</span>
-        </div>`;
-      }).join('');
-      const mobHtml = MOBS.map((m) => {
-        const ok = (save.discoveredMobs || []).includes(m.id);
-        return `<div class="card-box" style="display:flex;align-items:center;gap:10px;padding:8px;margin-bottom:6px;">
-          <img src="${m.img}" style="width:42px;height:42px;object-fit:contain;${ok ? '' : 'filter:brightness(0.15);'}" />
-          <div><div style="font-size:14px;">${ok ? L(m) : t('codex.unknownMob')}</div><div style="font-size:11px;color:#475569;">${ok ? L(m, 'desc') : t('codex.meetMob')}</div></div>
-        </div>`;
-      }).join('');
-      const arcHtml = ARCANA.map((a) => {
-        const ok = (save.discoveredArcanas || []).includes(a.id);
-        return `<div class="card-box" style="padding:8px 10px;margin-bottom:6px;font-size:13px;">
-          <b>${ok ? a.icon : '🎴'} ${ok ? L(a) : '???'}</b>
-          <div style="font-size:11px;color:#475569;margin-top:2px;">${ok ? L(a, 'desc') : t('codex.meetMob')}</div>
-        </div>`;
-      }).join('');
-      body.innerHTML = `
-        <div style="font-size:14px;margin-bottom:6px;">${t('codex.heroes', { n: save.unlocked.length, total: HEROES.length })}</div>
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px;">${heroHtml}</div>
-        <div style="font-size:14px;margin-bottom:6px;">${t('codex.weapons')}</div>
-        ${wepHtml}
-        <div style="font-size:14px;margin:10px 0 6px;">🎴 ${I18N.isEn ? 'Arcana Cards' : '아르카나 카드'}</div>
-        ${arcHtml}
-        <div style="font-size:14px;margin:10px 0 6px;">${t('codex.mobs')}</div>
-        ${mobHtml}
-      `;
-    } else if (tab === 'secret') {
-      title.textContent = t('drawer.secretTitle');
-      const listHtml = SECRETS.map((s) => {
-        const ok = (save.secretsUnlocked || []).includes(s.id);
-        return `<div class="card-box" style="background:${ok ? '#ecfdf5' : '#f8fafc'};">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <b>${ok ? '🔓' : '🔒'} ${L(s, 'title')}</b>
-            <span style="font-size:12px;color:${ok ? '#059669' : '#64748b'};">${ok ? t('secret.unlocked') : t('secret.locked')}</span>
-          </div>
-          <div style="font-size:12px;color:#475569;margin-top:3px;">${t('secret.hint', { hint: L(s, 'hint') })}</div>
-          <div style="font-size:12px;color:#9333ea;margin-top:2px;">${t('secret.effect', { bonus: L(s, 'bonus') })}</div>
-        </div>`;
-      }).join('');
-      body.innerHTML = `
-        <div class="card-box" style="background:#fef9c3;">
-          <div style="font-size:14px;margin-bottom:6px;">${t('secret.codeTitle')}</div>
-          <div style="display:flex;gap:6px;">
-            <input id="secret-code-input" placeholder="${t('secret.codePlaceholder')}" style="flex:1;padding:8px 10px;border:2.5px solid #1e1b4b;border-radius:10px;font-family:inherit;" />
-            <button class="btn-cartoon btn-pink" id="btn-secret-submit">${t('secret.enter')}</button>
-          </div>
-        </div>
-        ${listHtml}
-      `;
-      $('btn-secret-submit').onclick = () => {
-        const code = ($('secret-code-input').value || '').trim().toUpperCase();
-        if (code === 'PICKLE' && !save.secretsUnlocked.includes('sec_code_pickle')) {
-          save.secretsUnlocked.push('sec_code_pickle');
-          save.gems += 300; save.coins += 1000;
-          persist(); SFX.playFever(); renderLobby(); openDrawer('secret');
-          alert(t('secret.okP'));
-        } else if (code === 'COLOR100' && !save.secretsUnlocked.includes('sec_code_100m')) {
-          save.secretsUnlocked.push('sec_code_100m');
-          save.gems += 500;
-          persist(); SFX.playFever(); renderLobby(); openDrawer('secret');
-          alert(t('secret.okC'));
-        } else {
-          alert(t('secret.wrong'));
-        }
-      };
     } else if (tab === 'heroes') {
       title.textContent = t('drawer.heroesTitle', { n: save.unlocked.length, total: HEROES.length });
       body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">` +
@@ -542,12 +324,12 @@
         const selected = save.selectedStage === st.id;
         const state = unlocked ? t('stages.unlocked') : L(st, 'unlockText');
         return `
-          <div class="card-box" style="border-color:${selected ? '#ff2a78' : '#1e1b4b'};background:${selected ? '#fff0f6' : '#fff'};">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div class="pick-card ${selected ? 'on' : ''} ${unlocked ? '' : 'locked'}">
+            <div class="shop-row">
               <div>
-                <div style="font-size:16px;">${st.icon} Stage ${st.num}. ${L(st)}</div>
-                <div style="font-size:12px;color:#475569;">${L(st, 'desc')}</div>
-                <div style="font-size:11px;color:#9333ea;margin-top:2px;">${t('stages.enemy', { e: st.enemyMult, r: st.rewardMult, state })}</div>
+                <h4 class="pick-title">${st.icon} Stage ${st.num} · ${L(st)}</h4>
+                <p class="pick-desc">${L(st, 'desc')}</p>
+                <p class="pick-meta">${t('stages.enemy', { e: st.enemyMult, r: st.rewardMult, state })}</p>
               </div>
               ${unlocked
                 ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} st-pick" data-id="${st.id}">${selected ? t('stages.selected') : t('stages.pick')}</button>`
@@ -585,23 +367,25 @@
       const items = UPGRADES;
       const totalLv = items.reduce((acc, it) => acc + (save.upgrades[it.k] || 0), 0);
       body.innerHTML = `
-        <div class="card-box" style="background:linear-gradient(90deg,#eef2ff,#fce7f3);display:flex;justify-content:space-between;align-items:center;">
-          <div style="font-size:13px;">${t('upgrade.total', { n: totalLv })}</div>
-          <button class="btn-cartoon btn-pink" id="btn-reset-upg" style="padding:5px 10px;font-size:11px;">${t('upgrade.reset')}</button>
+        <div class="shop-row" style="margin-bottom:14px;padding:0 2px;">
+          <div style="font-size:12.5px;color:#8b97a8;">${t('upgrade.total', { n: totalLv })}</div>
+          <button class="btn-ghost" id="btn-reset-upg" style="padding:6px 12px;font-size:11.5px;">${t('upgrade.reset')}</button>
         </div>
         ${items.map((it) => {
           const lv = save.upgrades[it.k] || 0;
           const isMax = lv >= it.max;
           const cost = it.base + lv * it.step;
           return `
-            <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <div>
-                <div style="font-size:15px;">${it.icon} ${L(it)} <small style="color:#6366f1;">${t('upgrade.lv', { lv, max: it.max })}</small></div>
-                <div style="font-size:12px;color:#475569;">${L(it, 'desc')}</div>
+            <div class="pick-card">
+              <div class="shop-row">
+                <div>
+                  <h4 class="pick-title">${it.icon} ${L(it)} <span style="color:#a5b4fc;font-weight:400;">${t('upgrade.lv', { lv, max: it.max })}</span></h4>
+                  <p class="pick-desc">${L(it, 'desc')}</p>
+                </div>
+                <button class="btn-cartoon ${isMax ? 'btn-mint' : 'btn-yellow'} upg-btn" data-k="${it.k}" data-cost="${cost}" ${isMax ? 'disabled' : ''}>
+                  ${isMax ? t('upgrade.max') : `🪙 ${cost}`}
+                </button>
               </div>
-              <button class="btn-cartoon ${isMax ? 'btn-mint' : 'btn-yellow'} upg-btn" data-k="${it.k}" data-cost="${cost}" ${isMax ? 'disabled' : ''}>
-                ${isMax ? t('upgrade.max') : `🪙 ${cost}`}
-              </button>
             </div>
           `;
         }).join('')}
@@ -634,43 +418,335 @@
           openDrawer('upgrade');
         };
       });
-    } else if (tab === 'pass') {
-      title.textContent = t('drawer.passTitle');
+    }
+  }
+  // ---------- v18: 통합 드로어 (상점 · 기록 · 메뉴) ----------
+  function segBar(items, active) {
+    return `<div class="seg-bar">${items.map((it) =>
+      `<button class="seg-btn ${it.id === active ? 'on' : ''}" data-seg="${it.id}">${it.label}</button>`).join('')}</div>`;
+  }
+  function bindSeg(body, onPick) {
+    body.querySelectorAll('.seg-btn').forEach((b) => {
+      b.onclick = () => { SFX.playPop(); onPick(b.dataset.seg); };
+    });
+  }
+
+  function renderShop(save, body) {
+    const seg = segBar([
+      { id: 'gems', label: t('shop.tabGems') },
+      { id: 'pass', label: t('shop.tabPass') },
+      { id: 'vip', label: t('shop.tabVip') },
+    ], shopTab);
+
+    if (shopTab === 'pass') {
       const tiers = [
-        { req: 15, label: I18N.isEn ? 'Paint 15% in total' : '누적 색칠 15% 달성', reward: '💎 100', gems: 100, coins: 0 },
-        { req: 35, label: I18N.isEn ? 'Paint 35% in total' : '누적 색칠 35% 달성', reward: '🪙 300', gems: 0, coins: 300 },
-        { req: 60, label: I18N.isEn ? 'Paint 60% in total' : '누적 색칠 60% 달성', reward: '💎 250', gems: 250, coins: 0 },
+        { req: 15, label: I18N.isEn ? 'Paint 15% in total' : '누적 색칠 15%', reward: '💎 100', gems: 100, coins: 0 },
+        { req: 35, label: I18N.isEn ? 'Paint 35% in total' : '누적 색칠 35%', reward: '🪙 300', gems: 0, coins: 300 },
+        { req: 60, label: I18N.isEn ? 'Paint 60% in total' : '누적 색칠 60%', reward: '💎 250', gems: 250, coins: 0 },
       ];
-      body.innerHTML = tiers.map((tier, idx) => {
+      body.innerHTML = seg + `<p class="modal-sub">${t('pass.sub', { p: save.bestPaint })}</p>` + tiers.map((tier, idx) => {
         const ok = save.bestPaint >= tier.req;
         const claimed = save.passClaims.includes(idx);
-        return `
-          <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;">
-            <div>
-              <div style="font-size:15px;">${tier.label}</div>
-              <div style="font-size:12px;color:#475569;">${t('pass.reward', { reward: tier.reward })} · ${I18N.isEn ? 'best' : '현재 최고'} ${save.bestPaint}%</div>
-            </div>
-            <button class="btn-cartoon ${ok && !claimed ? 'btn-mint' : ''} pass-claim" data-idx="${idx}" ${!ok || claimed ? 'disabled' : ''}>
-              ${claimed ? t('pass.claimed') : ok ? t('pass.claim') : t('pass.locked')}
-            </button>
+        return `<div class="pick-card ${claimed ? 'locked' : ''}">
+          <div class="shop-row">
+            <div><h4 class="pick-title">${tier.label}</h4><p class="pick-desc">${t('pass.reward', { reward: tier.reward })}</p></div>
+            <button class="btn-cartoon ${ok && !claimed ? 'btn-mint' : ''} pass-claim" data-idx="${idx}" ${!ok || claimed ? 'disabled' : ''}>${claimed ? t('pass.claimed') : ok ? t('pass.claim') : t('pass.locked')}</button>
           </div>
-        `;
+        </div>`;
       }).join('');
       body.querySelectorAll('.pass-claim').forEach((b) => {
         b.onclick = () => {
-          const idx = Number(b.dataset.idx);
-          const tier = tiers[idx];
+          const tier = tiers[Number(b.dataset.idx)];
           save.gems += tier.gems;
           save.coins += tier.coins;
-          save.passClaims.push(idx);
+          save.passClaims.push(Number(b.dataset.idx));
           persist();
           SFX.playFever();
           renderLobby();
-          openDrawer('pass');
+          renderShop(save, body);
         };
       });
+    } else if (shopTab === 'vip') {
+      body.innerHTML = seg + `
+        <div class="card-box" style="text-align:center;padding:24px 16px;">
+          <div style="font-size:28px;">👑</div>
+          <h4 class="pick-title" style="font-size:16px;margin:8px 0 6px;">${t('vip.title')}</h4>
+          <p class="pick-desc" style="line-height:1.9;margin-bottom:14px;">${t('vip.desc')}</p>
+          <button class="btn-cartoon ${save.vipActive ? 'btn-mint' : 'btn-pink'}" id="btn-activate-vip" style="width:100%;" ${save.vipActive ? 'disabled' : ''}>${save.vipActive ? t('vip.active') : t('vip.activate')}</button>
+        </div>`;
+      if (!save.vipActive) {
+        $('btn-activate-vip').onclick = () => {
+          save.vipActive = true;
+          save.gems += 500;
+          save.coins += 1000;
+          save.shopCount = (save.shopCount || 0) + 1;
+          persist();
+          SFX.playFever();
+          renderLobby();
+          renderShop(save, body);
+        };
+      }
+    } else {
+      const firstTag = save.firstChargeUsed ? '' : ` <span style="color:#ff2a78;">${t('shop.firstDouble')}</span>`;
+      const gemMult = save.firstChargeUsed ? 1 : 2;
+      body.innerHTML = seg + `
+        <p class="modal-sub">${t('shop.noticeSub')}</p>
+        <div class="card-box">
+          <div class="shop-row">
+            <div>
+              <h4 class="pick-title">${t('shop.noAdsTitle')}</h4>
+              <p class="pick-desc">${t('shop.noAdsDesc')}</p>
+            </div>
+            <button class="btn-cartoon ${save.noAdsBoost ? 'btn-mint' : 'btn-pink'}" id="buy-noads-boost" ${save.noAdsBoost ? 'disabled' : ''}>${save.noAdsBoost ? t('shop.noAdsApplied') : t('shop.trialFree')}</button>
+          </div>
+        </div>
+        <div class="card-box">
+          <div class="shop-row">
+            <div>
+              <h4 class="pick-title">${t('shop.starterTitle')}</h4>
+              <p class="pick-desc">${t('shop.starterDesc')}</p>
+            </div>
+            <button class="btn-cartoon btn-blue" id="buy-starter" ${save.starterClaimed ? 'disabled' : ''}>${save.starterClaimed ? t('shop.starterDone') : t('shop.trialFree')}</button>
+          </div>
+        </div>
+        <div class="card-box">
+          <h4 class="pick-title" style="margin-bottom:12px;">${t('shop.gemTitle', { tag: firstTag })}</h4>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+            <button class="btn-cartoon btn-blue shop-gem-btn" data-gems="${300 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${300 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩1,500</small></button>
+            <button class="btn-cartoon btn-pink shop-gem-btn" data-gems="${1000 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${1000 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩4,900</small></button>
+            <button class="btn-cartoon btn-yellow shop-gem-btn" data-gems="${3000 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${3000 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩11,900</small></button>
+          </div>
+        </div>
+        <div class="card-box">
+          <div class="shop-row">
+            <div>
+              <h4 class="pick-title">${t('shop.vaultTitle')}</h4>
+              <p class="pick-desc">${t('shop.vaultDesc')}</p>
+            </div>
+            <button class="btn-cartoon btn-yellow" id="buy-coins">${t('shop.vaultBtn')}</button>
+          </div>
+        </div>`;
+      if (!save.noAdsBoost) {
+        $('buy-noads-boost').onclick = () => {
+          save.noAdsBoost = true;
+          save.gems += 300;
+          save.shopCount = (save.shopCount || 0) + 1;
+          persist();
+          SFX.playEvolve();
+          renderLobby();
+          renderShop(save, body);
+          showToast(t('shop.trialApplied'));
+        };
+      }
+      if (!save.starterClaimed) {
+        $('buy-starter').onclick = () => {
+          save.gems += 500;
+          save.coins += 1000;
+          save.starterClaimed = true;
+          save.shopCount = (save.shopCount || 0) + 1;
+          persist();
+          SFX.playFever();
+          renderLobby();
+          renderShop(save, body);
+          showToast(t('shop.trialApplied'));
+        };
+      }
+      body.querySelectorAll('.shop-gem-btn').forEach((btn) => {
+        btn.onclick = () => {
+          save.gems += Number(btn.dataset.gems);
+          save.firstChargeUsed = true;
+          save.shopCount = (save.shopCount || 0) + 1;
+          persist();
+          SFX.playFever();
+          renderLobby();
+          renderShop(save, body);
+          showToast(t('shop.trialApplied'));
+        };
+      });
+      $('buy-coins').onclick = () => {
+        if (save.gems < 50) return alert(t('shop.needGems'));
+        save.gems -= 50;
+        save.coins += 600;
+        persist();
+        SFX.playGem();
+        renderLobby();
+        renderShop(save, body);
+      };
     }
+
+    bindSeg(body, (id) => { shopTab = id; renderShop(save, body); });
   }
+
+  function renderRecords(save, body) {
+    const seg = segBar([
+      { id: 'quest', label: t('lobby.quest') },
+      { id: 'codex', label: t('lobby.codex') },
+      { id: 'secret', label: t('lobby.secret') },
+    ], recordTab);
+
+    if (recordTab === 'quest') {
+      body.innerHTML = seg + QUESTS.map((q) => {
+        const cur = Math.min(q.target, getQuestStat(save, q.stat));
+        const ok = cur >= q.target;
+        const claimed = save.questClaims.includes(q.id);
+        const reward = `${q.rewardGems ? `💎${q.rewardGems} ` : ''}${q.rewardCoins ? `🪙${q.rewardCoins}` : ''}`;
+        return `<div class="pick-card ${claimed ? 'locked' : ''}">
+          <div class="shop-row">
+            <div>
+              <h4 class="pick-title">${q.icon} ${L(q, 'title')}</h4>
+              <p class="pick-desc">${cur} / ${q.target} · ${reward}</p>
+            </div>
+            <button class="btn-cartoon ${ok && !claimed ? 'btn-mint' : ''} q-claim" data-id="${q.id}" ${!ok || claimed ? 'disabled' : ''}>${claimed ? t('quest.done') : ok ? t('quest.claim') : t('quest.going')}</button>
+          </div>
+        </div>`;
+      }).join('');
+      body.querySelectorAll('.q-claim').forEach((b) => {
+        b.onclick = () => {
+          const q = QUESTS.find((x) => x.id === b.dataset.id);
+          if (!q || save.questClaims.includes(q.id)) return;
+          save.gems += q.rewardGems;
+          save.coins += q.rewardCoins;
+          save.questClaims.push(q.id);
+          persist();
+          SFX.playFever();
+          renderLobby();
+          renderRecords(save, body);
+        };
+      });
+    } else if (recordTab === 'codex') {
+      const heroHtml = HEROES.map((h) => {
+        const ok = save.unlocked.includes(h.id);
+        return `<div class="codex-hero">
+          <img src="${h.img}" style="${ok ? '' : 'filter:brightness(0.12);'}" />
+          <div>${ok ? L(h).split(' ')[0] : '???'}</div>
+        </div>`;
+      }).join('');
+      const line = (icon, name, right) => `<div class="codex-line"><b>${icon} ${name}</b><span>${right}</span></div>`;
+      const wepHtml = Object.values(WEAPONS).map((w) => {
+        const ok = (save.discoveredWeapons || []).includes(w.id);
+        return line(w.icon, ok ? L(w) : '???', ok ? L(w, 'evoName') : t('codex.evoNotFound'));
+      }).join('');
+      const arcHtml = ARCANA.map((a) => {
+        const ok = (save.discoveredArcanas || []).includes(a.id);
+        return line(ok ? a.icon : '🎴', ok ? L(a) : '???', ok ? '' : t('codex.meetMob'));
+      }).join('');
+      const mobHtml = MOBS.map((m) => {
+        const ok = (save.discoveredMobs || []).includes(m.id);
+        return `<div class="codex-line"><b><img src="${m.img}" style="width:22px;height:22px;object-fit:contain;vertical-align:middle;${ok ? '' : 'filter:brightness(0.12);'}" /> ${ok ? L(m) : t('codex.unknownMob')}</b><span>${ok ? '' : t('codex.meetMob')}</span></div>`;
+      }).join('');
+      body.innerHTML = seg + `
+        <div class="codex-h">${t('codex.heroes', { n: save.unlocked.length, total: HEROES.length })}</div>
+        <div class="codex-heroes">${heroHtml}</div>
+        <div class="codex-h">${t('codex.weapons')}</div>
+        ${wepHtml}
+        <div class="codex-h">🎴 ${I18N.isEn ? 'Arcana' : '아르카나'}</div>
+        ${arcHtml}
+        <div class="codex-h">${t('codex.mobs')}</div>
+        ${mobHtml}
+      `;
+    } else {
+      const listHtml = SECRETS.map((s) => {
+        const ok = (save.secretsUnlocked || []).includes(s.id);
+        return `<div class="codex-line">
+          <b>${ok ? '🔓' : '🔒'} ${L(s, 'title')}</b>
+          <span>${ok ? t('secret.unlocked') : L(s, 'hint')}</span>
+        </div>`;
+      }).join('');
+      body.innerHTML = seg + `
+        <div class="card-box">
+          <div class="shop-row" style="gap:6px;">
+            <input id="secret-code-input" placeholder="${t('secret.codePlaceholder')}" style="flex:1;min-width:0;padding:11px 12px;border:1.5px solid #e2e8f0;border-radius:12px;font-family:inherit;font-size:13px;background:#f8fafc;" />
+            <button class="btn-cartoon btn-pink" id="btn-secret-submit">${t('secret.enter')}</button>
+          </div>
+        </div>
+        ${listHtml}`;
+      $('btn-secret-submit').onclick = () => {
+        const code = ($('secret-code-input').value || '').trim().toUpperCase();
+        if (code === 'PICKLE' && !save.secretsUnlocked.includes('sec_code_pickle')) {
+          save.secretsUnlocked.push('sec_code_pickle');
+          save.gems += 300; save.coins += 1000;
+          persist(); SFX.playFever(); renderLobby(); renderRecords(save, body);
+          alert(t('secret.okP'));
+        } else if (code === 'COLOR100' && !save.secretsUnlocked.includes('sec_code_100m')) {
+          save.secretsUnlocked.push('sec_code_100m');
+          save.gems += 500;
+          persist(); SFX.playFever(); renderLobby(); renderRecords(save, body);
+          alert(t('secret.okC'));
+        } else {
+          alert(t('secret.wrong'));
+        }
+      };
+    }
+
+    bindSeg(body, (id) => { recordTab = id; renderRecords(save, body); });
+  }
+
+  function renderMenu(body) {
+    const muted = SFX.isMuted();
+    body.innerHTML = `
+      <div class="menu-list">
+        <button class="menu-row" id="menu-lang"><span>🌐 ${t('menu.lang')}</span><b>${I18N.isEn ? 'English' : '한국어'}</b></button>
+        <button class="menu-row" id="menu-sound"><span>${muted ? '🔇' : '🔊'} ${t('menu.sound')}</span><b>${muted ? t('menu.soundOff') : t('menu.soundOn')}</b></button>
+        <button class="menu-row" id="menu-help"><span>📖 ${t('menu.help')}</span><b>${t('menu.helpOpen')}</b></button>
+      </div>
+      <div class="menu-help hidden" id="menu-help-body">${t('menu.helpBody')}</div>
+      <div class="menu-foot">${t('menu.version')}</div>`;
+    $('menu-lang').onclick = () => {
+      I18N.toggle();
+      applyStaticText();
+      renderMenu(body);
+    };
+    $('menu-sound').onclick = () => {
+      SFX.toggleMute();
+      renderMenu(body);
+    };
+    $('menu-help').onclick = () => {
+      $('menu-help-body').classList.toggle('hidden');
+    };
+  }
+
+  // 일시정지: 보유/빈 슬롯 전체 + 진화표
+  function renderPauseEquip(sc) {
+    const arcSlots = [];
+    for (let i = 0; i < 3; i++) {
+      const a = sc.arcanas[i] ? getArcana(sc.arcanas[i]) : null;
+      arcSlots.push(a
+        ? `<div class="slot arcana" title="${L(a)}">${a.icon}</div>`
+        : `<div class="slot empty"></div>`);
+    }
+    const wEntries = Object.entries(sc.weapons);
+    const wSlots = [];
+    for (let i = 0; i < 6; i++) {
+      const e = wEntries[i];
+      if (!e) { wSlots.push(`<div class="slot empty"></div>`); continue; }
+      const [k, lv] = e;
+      const isEvo = !!sc.evolved[k];
+      wSlots.push(`<div class="slot ${isEvo ? 'evolved' : ''}" title="${isEvo ? L(WEAPONS[k], 'evoName') : L(WEAPONS[k])}">${WEAPONS[k].icon}<small>${isEvo ? '★' : lv}</small></div>`);
+    }
+    const pEntries = Object.entries(sc.passives);
+    const pSlots = [];
+    for (let i = 0; i < 6; i++) {
+      const e = pEntries[i];
+      if (!e) { pSlots.push(`<div class="slot empty"></div>`); continue; }
+      const [k, lv] = e;
+      pSlots.push(`<div class="slot" title="${L(PASSIVES[k])}">${PASSIVES[k].icon}<small>${lv}</small></div>`);
+    }
+    const evo = wEntries.map(([wId, lv]) => {
+      const w = WEAPONS[wId];
+      const p = PASSIVES[w.pair];
+      const hasP = (sc.passives[w.pair] || 0) > 0;
+      const isEvo = !!sc.evolved[wId];
+      const mark = isEvo ? '🌟' : hasP ? '✅' : `${p.icon}`;
+      return `<div>${w.icon} <b>${isEvo ? L(w, 'evoName') : L(w)}</b> Lv.${lv} · ${mark}</div>`;
+    }).join('');
+    $('pause-equip').innerHTML = `
+      <div class="pause-sec"><h3>🎴 ${t('pause.arcana')}</h3><div class="pause-arcanas">${arcSlots.join('')}</div></div>
+      <div class="pause-sec"><h3>⚔️ ${t('pause.weapons')}</h3><div class="slot-grid">${wSlots.join('')}</div></div>
+      <div class="pause-sec"><h3>🎒 ${t('pause.passives')}</h3><div class="slot-grid">${pSlots.join('')}</div></div>
+      <div class="pause-sec"><h3>${t('pause.guide')}</h3><div class="pause-evo">${evo || t('pause.empty')}</div></div>
+    `;
+  }
+
   function runGacha(count, cost) {
     const save = getSave();
     if (save.gems < cost) {
@@ -1441,7 +1517,6 @@
             <h3>${L(a)}</h3>
             <p>${L(a, 'desc')}</p>
           </div>
-          <span class="choice-tag" style="background:#ffd400;">🎴</span>
         </button>
       `).join('');
       $('arcana-modal').classList.remove('hidden');
@@ -1742,8 +1817,8 @@
       persist();
 
       $('chest-rewards').innerHTML = `
-        ${picks.map((p) => `<div class="card-box" style="margin:0;padding:8px;">${p}</div>`).join('')}
-        <div class="card-box" style="margin:0;padding:8px;">${t('bt.chestCoins', { g: bonusGems })}</div>
+        ${picks.map((p) => `<div class="chest-row">${p}</div>`).join('')}
+        <div class="chest-row">${t('bt.chestCoins', { g: bonusGems })}</div>
       `;
       $('chest-modal').classList.remove('hidden');
       $('btn-chest-ok').onclick = () => {
@@ -2281,7 +2356,6 @@
                   <div class="choice-info">
                     <h3>🌟 ${L(w, 'evoName')}</h3>
                     <p>${L(w)} Lv.5 + ${p.icon} ${L(p)}</p>
-                    <span class="choice-pair-badge ready">${t('levelup.evolveReady')}</span>
                   </div>
                   <span class="choice-tag" style="background:#ffd400;color:#1e1b4b;">${t('levelup.evolveTag')}</span>
                 </button>
@@ -2297,8 +2371,7 @@
                   <div class="choice-ico">${w.icon}</div>
                   <div class="choice-info">
                     <h3>${L(w)}</h3>
-                    <p>${L(w, 'desc')}</p>
-                    <span class="choice-pair-badge ${hasPair ? 'ready' : ''}">${t('levelup.pairWith', { icon: pair.icon, name: L(pair) })}${hasPair ? t('levelup.pairOwned') : ''}</span>
+                    <p>${pair.icon} ${L(pair)}${hasPair ? ' ✓' : ''}</p>
                   </div>
                   <span class="choice-tag">${cur === 0 ? t('levelup.new') : t('levelup.lv', { lv: cur + 1 })}</span>
                 </button>
@@ -2311,7 +2384,7 @@
               .map((wId) => `${WEAPONS[wId].icon}${L(WEAPONS[wId])}`);
             const pairHint = matchingOwned.length > 0
               ? `<span class="choice-pair-badge ready">${t('levelup.passiveMat', { list: matchingOwned.join(', ') })}</span>`
-              : `<span class="choice-pair-badge">${t('levelup.passiveItem')}</span>`;
+              : '';
             return `
               <button class="choice-card" data-kind="passive" data-id="${c.id}">
                 <div class="choice-ico">${p.icon}</div>
@@ -2380,26 +2453,26 @@
       persist();
 
       const arcLine = this.arcanas.length
-        ? `<div style="grid-column:1 / -1;">${t('go.arcana', { list: this.arcanas.map((id) => { const a = getArcana(id); return a ? `${a.icon}${L(a)}` : id; }).join(' · ') })}</div>`
+        ? `<div class="go-note">${t('go.arcana', { list: this.arcanas.map((id) => { const a = getArcana(id); return a ? `${a.icon}${L(a)}` : id; }).join(' · ') })}</div>`
         : '';
       $('go-summary').innerHTML = `
-        <div>${t('go.time', { t: fmtTime(this.elapsed) })}</div>
-        <div>${t('go.paint', { p: paintPct })}</div>
-        <div>${t('go.kills', { k: this.kills })}</div>
-        <div>${t('go.reward', { c: earnedCoins, g: this.runGems })}</div>
-        ${this.hyper ? `<div style="grid-column:1 / -1;font-size:12px;color:#b45309;">${t('go.hyperBonus')}</div>` : ''}
+        <div class="go-stat"><span>${t('go.sTime')}</span><b>${fmtTime(this.elapsed)}</b></div>
+        <div class="go-stat"><span>${t('go.sPaint')}</span><b>${paintPct}%</b></div>
+        <div class="go-stat"><span>${t('go.sKills')}</span><b>${this.kills}</b></div>
+        <div class="go-stat"><span>${t('go.sReward')}</span><b>+${earnedCoins} 🪙</b><span>💎 +${this.runGems}</span></div>
+        ${this.hyper ? `<div class="go-note">${t('go.hyperBonus')}</div>` : ''}
         ${arcLine}
       `;
       const offerWrap = $('go-offer-wrap');
       if (offerWrap) {
         if (save.noAdsBoost) {
-          offerWrap.innerHTML = `<div style="background:#dcfce7;border:2px solid #16a34a;border-radius:12px;padding:8px;font-size:12px;color:#15803d;margin-bottom:8px;">${t('go.passActive')}</div>`;
+          offerWrap.innerHTML = `<div class="go-note" style="color:#0d9488;">${t('go.passActive')}</div>`;
         } else {
-          const bonusLabel = I18N.isEn ? '🎁 Claim launch bonus coins' : '🎁 출시 기념 보너스 코인 받기';
+          const bonusLabel = I18N.isEn ? '🎁 Bonus coins' : '🎁 보너스 코인 받기';
           offerWrap.innerHTML = `
-            <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
+            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">
               <button class="btn-cartoon btn-yellow" id="btn-go-ad2x" style="width:100%;font-size:13px;">${bonusLabel} (+${earnedCoins} 🪙)</button>
-              <button class="btn-cartoon btn-pink" id="btn-go-noads" style="width:100%;font-size:13px;">${t('go.offerNoAds')}</button>
+              <button class="btn-ghost" id="btn-go-noads" style="width:100%;">${t('go.offerNoAds')}</button>
             </div>
           `;
           $('btn-go-ad2x').onclick = () => {
@@ -2437,44 +2510,32 @@
         lbEl.textContent = t('hud.limit', { n: lb });
       }
 
-      const aEl = $('hud-arcanas');
-      if (aEl) {
-        const aSlots = [];
-        for (let i = 0; i < 3; i++) {
-          if (i < this.arcanas.length) {
-            const a = getArcana(this.arcanas[i]);
-            aSlots.push(`<div class="vs-slot arcana" title="${a ? L(a) : ''}">${a ? a.icon : '🎴'}</div>`);
-          } else {
-            aSlots.push(`<div class="vs-slot empty"></div>`);
-          }
-        }
-        aEl.innerHTML = aSlots.join('');
-      }
-
-      const wEntries = Object.entries(this.weapons);
-      const wSlots = [];
-      for (let i = 0; i < 6; i++) {
-        if (i < wEntries.length) {
-          const [k, lv] = wEntries[i];
+      // v18: 획득한 아이콘만 작은 칩으로 (빈 슬롯 없음) · 상세는 일시정지에서
+      const equipEl = $('hud-equip');
+      if (equipEl) {
+        const chips = [];
+        this.arcanas.forEach((id) => {
+          const a = getArcana(id);
+          if (a) chips.push({ key: `a:${id}`, cls: 'arcana', icon: a.icon, title: L(a) });
+        });
+        Object.entries(this.weapons).forEach(([k, lv]) => {
+          const w = WEAPONS[k];
+          if (!w) return;
           const isEvo = !!this.evolved[k];
-          wSlots.push(`<div class="vs-slot ${isEvo ? 'evolved' : ''}" title="${isEvo ? L(WEAPONS[k], 'evoName') : L(WEAPONS[k])}">${WEAPONS[k].icon}<span class="vs-slot-lv">${isEvo ? '★' : `Lv.${lv}`}</span></div>`);
-        } else {
-          wSlots.push(`<div class="vs-slot empty"></div>`);
+          chips.push({ key: `w:${k}:${lv}:${isEvo ? 1 : 0}`, cls: isEvo ? 'evolved' : '', icon: w.icon, star: isEvo, title: `${isEvo ? L(w, 'evoName') : L(w)} Lv.${lv}` });
+        });
+        Object.entries(this.passives).forEach(([k, lv]) => {
+          const p = PASSIVES[k];
+          if (!p) return;
+          chips.push({ key: `p:${k}:${lv}`, cls: 'passive', icon: p.icon, title: `${L(p)} Lv.${lv}` });
+        });
+        const sig = chips.map((c) => c.key).join('|');
+        if (sig !== this._equipSig) {
+          this._equipSig = sig;
+          equipEl.innerHTML = chips.map((c) =>
+            `<div class="equip-chip ${c.cls}" title="${c.title}">${c.icon}${c.star ? '<i class="ec-star">★</i>' : ''}</div>`).join('');
         }
       }
-      $('hud-weapons').innerHTML = wSlots.join('');
-
-      const pEntries = Object.entries(this.passives);
-      const pSlots = [];
-      for (let i = 0; i < 6; i++) {
-        if (i < pEntries.length) {
-          const [k, lv] = pEntries[i];
-          pSlots.push(`<div class="vs-slot passive" title="${L(PASSIVES[k])}">${PASSIVES[k].icon}<span class="vs-slot-lv">Lv.${lv}</span></div>`);
-        } else {
-          pSlots.push(`<div class="vs-slot empty"></div>`);
-        }
-      }
-      $('hud-passives').innerHTML = pSlots.join('');
 
       if (this.boss && this.boss.active) {
         const bt = $('hud-boss-title');
@@ -2526,7 +2587,6 @@
           <h3>${L(a)}</h3>
           <p>${L(a, 'desc')}</p>
         </div>
-        <span class="choice-tag" style="background:#ffd400;">🎴</span>
       </button>
     `).join('');
     $('arcana-modal').classList.remove('hidden');
@@ -2560,19 +2620,10 @@
     if (!activeScene || activeScene.paused) return;
     activeScene.paused = true;
     activeScene.physics.pause();
-    const ownedRows = Object.entries(activeScene.weapons).map(([wId, lv]) => {
-      const w = WEAPONS[wId];
-      const p = PASSIVES[w.pair];
-      const hasP = (activeScene.passives[w.pair] || 0) > 0;
-      const isEvo = !!activeScene.evolved[wId];
-      return `<div class="card-box" style="margin:0 0 6px;padding:7px 10px;font-size:12px;">
-        ${w.icon} <b>${isEvo ? L(w, 'evoName') : L(w)}</b> (Lv.${lv}) + ${p.icon} ${L(p)} ${hasP ? '✅' : '⬜'}
-        → <b>${isEvo ? t('common.evoDone') : L(w, 'evoName')}</b>
-      </div>`;
-    }).join('');
-    $('pause-evo-guide').innerHTML = `<div style="font-size:12px;font-weight:700;margin-bottom:6px;color:#475569;">${t('pause.guide')}</div>${ownedRows}`;
+    renderPauseEquip(activeScene);
     $('pause-modal').classList.remove('hidden');
   };
+  $('btn-pause-close').onclick = () => $('btn-resume').onclick();
   $('btn-resume').onclick = () => {
     $('pause-modal').classList.add('hidden');
     if (activeScene) {
@@ -2582,7 +2633,7 @@
   };
   $('btn-pause-sound').onclick = () => {
     const muted = SFX.toggleMute();
-    $('sound-ico').textContent = muted ? '🔇' : '🔊';
+    $('btn-pause-sound').textContent = muted ? t('menu.soundOff') : t('menu.soundOn');
   };
   $('btn-pause-quit').onclick = () => {
     fadeTransition(() => {
