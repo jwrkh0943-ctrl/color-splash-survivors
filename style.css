@@ -1405,3 +1405,5 @@ html, body {
 .stage-sunburst { width: 320px; height: 320px; top: 10px; }
 .stage-glow { width: 280px; height: 280px; top: 26px; }
 .hero-name { font-size: 26px; }
+.fever-wrap { height: 15px; }
+.fever-label { font-size: 9px; line-height: 1; }
