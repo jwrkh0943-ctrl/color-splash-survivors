@@ -47,8 +47,8 @@ window.I18N = (() => {
       'dock.gachaBadge': 'S급!',
       'dock.shopBadge': '+400%',
 
-      'hud.fever': '🌈 레인보우 피버 {p}%',
-      'hud.feverOn': '🌈 레인보우 피버!! ({s}s)',
+      'hud.fever': '피버 {p}%',
+      'hud.feverOn': '🌈 피버! {s}s',
       'hud.bossName': '👑 거대 왕관 먹물 대왕',
       'hud.buff': '✨ 컬러 버프! 속도·공속 UP',
       'hud.limit': '⚡ LB {n}',
@@ -297,8 +297,8 @@ window.I18N = (() => {
       'dock.gachaBadge': 'S-Tier!',
       'dock.shopBadge': '+400%',
 
-      'hud.fever': '🌈 Rainbow Fever {p}%',
-      'hud.feverOn': '🌈 RAINBOW FEVER!! ({s}s)',
+      'hud.fever': 'Fever {p}%',
+      'hud.feverOn': '🌈 Fever! {s}s',
       'hud.bossName': '👑 Giant Ink King',
       'hud.buff': '✨ Color Buff! SPD & ATK UP',
       'hud.limit': '⚡ LB {n}',
