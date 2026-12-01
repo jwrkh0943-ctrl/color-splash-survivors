@@ -1,14 +1,63 @@
 (() => {
-  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, PALETTE, getSave, persist, getHero, getStage } = window.GameData;
+  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, ARCANA, UPGRADES, HYPER, PALETTE, getSave, persist, getHero, getStage, getArcana } = window.GameData;
   const SFX = window.SoundFX;
+  const I18N = window.I18N;
+  const t = (key, vars) => I18N.t(key, vars);
+  const L = (obj, field = 'name') => I18N.L(obj, field);
 
   const WORLD = 1800;
   const CELL = 90; // 20 x 20 = 400 cells
   const GRID_N = WORLD / CELL;
 
+  // 무기별 자동 발사 쿨타임 (base - lv*step, 최소 min)
+  const WEAPON_FIRE = [
+    { id: 'hammer', base: 1.35, step: 0.12, min: 0.55 },
+    { id: 'bubble', base: 0.85, step: 0.08, min: 0.32 },
+    { id: 'duck', base: 1.5, step: 0.12, min: 0.65 },
+    { id: 'popcorn', base: 1.75, step: 0.14, min: 0.75 },
+    { id: 'lemon', base: 0.55, step: 0.05, min: 0.22 },
+    { id: 'balloon', base: 1.9, step: 0.15, min: 0.85 },
+    { id: 'note', base: 1.5, step: 0.12, min: 0.7 },
+    { id: 'prism', base: 2.1, step: 0.16, min: 0.95 },
+    { id: 'fan', base: 1.35, step: 0.11, min: 0.6 },
+    { id: 'snowball', base: 1.15, step: 0.1, min: 0.45 },
+    { id: 'meteor', base: 1.85, step: 0.15, min: 0.85 },
+    { id: 'thunder', base: 1.65, step: 0.13, min: 0.7 },
+  ];
+
   let game = null;
   let activeScene = null;
   let previewIdx = Math.max(0, HEROES.findIndex((h) => h.id === getSave().selectedHero));
+  let runArcanas = [];
+  let warnTimer = null;
+  let currentDrawerTab = null;
+
+  // 하단 토스트 안내
+  function showToast(msg) {
+    const old = document.querySelector('.toast');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 2400);
+  }
+
+  // 정적 HTML 텍스트(data-i18n) 적용
+  function applyStaticText() {
+    I18N.apply();
+  }
+
+  // 화면 가운데 느낌표 경고
+  function showWaveWarn(text) {
+    const el = $('hud-wave-warn');
+    if (!el) return;
+    el.textContent = '⚠️';
+    el.title = text || '';
+    el.classList.remove('hidden');
+    if (warnTimer) clearTimeout(warnTimer);
+    warnTimer = setTimeout(() => el.classList.add('hidden'), 1500);
+  }
 
   // ---------- 로비 UI 동기화 ----------
   const $ = (id) => document.getElementById(id);
@@ -55,8 +104,15 @@
     const st = getStage(save.selectedStage);
     const stLbl = $('stage-label');
     const stMult = $('stage-mult');
-    if (stLbl) stLbl.textContent = `${st.icon} Stage ${st.num} · ${st.name}`;
-    if (stMult) stMult.textContent = `보상 ${st.rewardMult}x ▾`;
+    if (stLbl) stLbl.textContent = `${st.icon} Stage ${st.num} · ${L(st)}`;
+    if (stMult) {
+      stMult.textContent = save.hyperMode
+        ? `${t('stage.reward', { x: (Math.round(st.rewardMult * HYPER.rewardMult * 10) / 10) })}`
+        : t('stage.reward', { x: st.rewardMult });
+      stMult.classList.toggle('stage-hyper', !!save.hyperMode);
+    }
+    const hyperBadge = $('stage-hyper-badge');
+    if (hyperBadge) hyperBadge.classList.toggle('hidden', !save.hyperMode);
     const bgEl = document.querySelector('.lobby-bg-layer');
     if (bgEl && st.lobbyBg) bgEl.style.backgroundImage = `url('${st.lobbyBg}')`;
 
@@ -68,8 +124,8 @@
     rTag.textContent = h.rarity;
     rTag.className = `rarity-tag rarity-${h.rarity}`;
 
-    $('hero-name').textContent = h.name;
-    $('hero-passive').textContent = h.passive;
+    $('hero-name').textContent = L(h);
+    $('hero-passive').textContent = L(h, 'passive');
     $('hero-preview-img').src = h.img;
     $('hero-preview-img').style.filter = unlocked
       ? 'drop-shadow(0 8px 10px rgba(30,27,75,0.22))'
@@ -77,15 +133,19 @@
 
     const btnUpg = $('btn-upgrade-hero');
     const btnList = $('btn-hero-list');
-    if (btnList) btnList.textContent = `🦸 캐릭터 변경 (${save.unlocked.length}/${HEROES.length})`;
+    if (btnList) btnList.textContent = t('lobby.heroPickN', { n: save.unlocked.length, total: HEROES.length });
 
     if (!unlocked) {
       btnUpg.classList.add('hidden');
     } else {
       btnUpg.classList.remove('hidden');
       const cost = lv * 100;
-      btnUpg.textContent = `강화 Lv.${lv} (🪙 ${cost})`;
+      btnUpg.textContent = t('lobby.upgrade', { lv, cost });
     }
+    const langBtn = $('btn-lang');
+    if (langBtn) langBtn.textContent = t('lobby.lang');
+    const introLang = $('btn-intro-lang');
+    if (introLang) introLang.textContent = t('intro.lang');
   }
 
   // ---------- 인트로 & 로비 버튼 ----------
@@ -102,14 +162,14 @@
 
   $('btn-quick-daily').onclick = () => {
     const save = getSave();
-    if (save.dailyClaimed) return alert('오늘 출석 보상은 이미 받았어요! 내일 또 오세요 🎁');
+    if (save.dailyClaimed) return alert(t('alert.daily'));
     save.coins += 200;
     save.gems += 50;
     save.dailyClaimed = true;
     persist();
     SFX.playFever();
     renderLobby();
-    alert('🎁 출석 보상 지급 완료!\n🪙 +200 코인 & 💎 +50 다이아!');
+    alert(t('alert.dailyOk'));
   };
 
   $('btn-hero-list').onclick = () => {
@@ -127,7 +187,7 @@
     const lv = save.heroLevels[h.id] || 1;
     const cost = lv * 100;
     if (save.coins < cost) {
-      alert(`코인이 부족해요! (필요: 🪙 ${cost})\n게임을 플레이해서 코인을 모아보세요!`);
+      alert(t('alert.coinsNeed', { n: cost }));
       return;
     }
     save.coins -= cost;
@@ -147,85 +207,110 @@
     openDrawer('stages');
   };
 
+  // 언어 전환 (브라우저 언어 자동 감지 + 로비 버튼)
+  const onLangToggle = () => {
+    I18N.toggle();
+    applyStaticText();
+  };
+  const btnLang = $('btn-lang');
+  if (btnLang) btnLang.onclick = onLangToggle;
+  const btnIntroLang = $('btn-intro-lang');
+  if (btnIntroLang) btnIntroLang.onclick = onLangToggle;
+
+  window.addEventListener('langchange', () => {
+    applyStaticText();
+    renderLobby();
+    if (activeScene && activeScene.scene && activeScene.scene.isActive()) activeScene.updateHUD();
+    if (!$('drawer-modal').classList.contains('hidden') && currentDrawerTab) {
+      openDrawer(currentDrawerTab);
+    }
+  });
+
   // ---------- 드로어 (뽑기 / 상점 / 성장 / 패스) ----------
   function openDrawer(tab) {
     const save = getSave();
     const modal = $('drawer-modal');
     const title = $('drawer-title');
     const body = $('drawer-body');
+    currentDrawerTab = tab;
     modal.classList.remove('hidden');
 
     if (tab === 'gacha') {
-      title.textContent = '🎁 스페셜 영웅 뽑기';
+      title.textContent = t('drawer.gachaTitle');
       body.innerHTML = `
         <div class="card-box" style="text-align:center;">
           <div style="font-size:13px;color:#475569;margin-bottom:6px;">
-            S급 <b>오로라 우주 요정</b> 확률 UP! (천장 ${save.pity}/30)
+            ${t('gacha.pity', { p: save.pity })}
           </div>
           <img src="assets/chars/hero_aurora.png" style="width:96px;height:96px;object-fit:contain;" />
           <div style="font-size:12px;color:#9333ea;margin:6px 0;">
-            중복 캐릭터 획득 시 🪙 +120 코인으로 자동 환급!
+            ${t('gacha.dup')}
           </div>
           <div style="display:flex;gap:8px;justify-content:center;margin-top:10px;">
-            <button class="btn-cartoon btn-blue" id="gacha-1">1회 뽑기 (💎 100)</button>
-            <button class="btn-cartoon btn-pink" id="gacha-5">5연차 특가 (💎 450)</button>
+            <button class="btn-cartoon btn-blue" id="gacha-1">${t('gacha.one')}</button>
+            <button class="btn-cartoon btn-pink" id="gacha-5">${t('gacha.five')}</button>
           </div>
         </div>
         <div class="card-box" style="font-size:12px;color:#475569;">
-          <b>등장 확률</b>: COMMON 45% · RARE 32% · EPIC 15% · <b>LEGENDARY(S급) 8%</b>
+          ${t('gacha.rate')}
         </div>
       `;
       $('gacha-1').onclick = () => runGacha(1, 100);
       $('gacha-5').onclick = () => runGacha(5, 450);
     } else if (tab === 'shop') {
-      title.textContent = '💎 스페셜 스토어';
-      const firstTag = save.firstChargeUsed ? '' : '<span style="background:#ff2a78;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">첫충전 2배!</span>';
+      title.textContent = t('drawer.shopTitle');
+      const firstTag = save.firstChargeUsed ? '' : `<span style="background:#ff2a78;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">${t('shop.firstDouble')}</span>`;
       const gemMult = save.firstChargeUsed ? 1 : 2;
       body.innerHTML = `
-        <div style="font-size:11px;color:#64748b;margin-bottom:8px;text-align:center;">스토어 인앱결제(IAP) 상품 구성 · 테스트 모드에서는 확인 후 즉시 지급됩니다</div>
+        <div class="shop-notice">
+          <b>${t('shop.notice')}</b>
+          <span>${t('shop.noticeSub')}</span>
+        </div>
         <div class="card-box" style="background:linear-gradient(135deg,#fee2e2,#fef08a);border:3px solid #ef4444;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="font-size:15px;color:#b91c1c;">🚫 광고 제거 + ⚡ 2배 부스트 <span style="background:#ef4444;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">BEST</span></div>
-              <div style="font-size:12px;color:#475569;">광고 평생 스킵 + 코인/보석 2배 + 이속 +15% + 💎300</div>
+              <div style="font-size:15px;color:#b91c1c;">${t('shop.noAdsTitle')} <span style="background:#ef4444;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">${t('shop.best')}</span></div>
+              <div style="font-size:12px;color:#475569;">${t('shop.noAdsDesc')}</div>
+              <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${t('shop.priceLater', { price: t('shop.noAdsPrice') })}</div>
             </div>
-            <button class="btn-cartoon ${save.noAdsBoost ? 'btn-mint' : 'btn-pink'}" id="buy-noads-boost" ${save.noAdsBoost ? 'disabled' : ''}>
-              ${save.noAdsBoost ? '적용 중 ✓' : '₩3,900'}
+            <button class="btn-cartoon ${save.noAdsBoost ? 'btn-mint' : 'btn-pink'}" id="buy-noads-boost" style="white-space:nowrap;" ${save.noAdsBoost ? 'disabled' : ''}>
+              ${save.noAdsBoost ? t('shop.noAdsApplied') : t('shop.trialFree')}
             </button>
           </div>
         </div>
         <div class="card-box" style="background:linear-gradient(135deg,#fffbeb,#e0f2fe);border:2.5px solid #38bdf8;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="font-size:15px;">🎒 초보자 스타트 번들 <span style="background:#0284c7;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">1회 한정</span></div>
-              <div style="font-size:12px;color:#475569;">💎 500개 + 🪙 1,000개 즉시 지급!</div>
+              <div style="font-size:15px;">${t('shop.starterTitle')} <span style="background:#0284c7;color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;">${t('shop.starterOnce')}</span></div>
+              <div style="font-size:12px;color:#475569;">${t('shop.starterDesc')}</div>
+              <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${t('shop.priceLater', { price: t('shop.starterPrice') })}</div>
             </div>
-            <button class="btn-cartoon btn-blue" id="buy-starter" ${save.starterClaimed ? 'disabled' : ''}>
-              ${save.starterClaimed ? '구매 완료 ✓' : '₩1,500'}
+            <button class="btn-cartoon btn-blue" id="buy-starter" style="white-space:nowrap;" ${save.starterClaimed ? 'disabled' : ''}>
+              ${save.starterClaimed ? t('shop.starterDone') : t('shop.trialFree')}
             </button>
           </div>
         </div>
         <div class="card-box">
-          <div style="font-size:14px;font-weight:700;margin-bottom:8px;">💎 보석 충전 ${firstTag}</div>
+          <div style="font-size:14px;font-weight:700;margin-bottom:8px;">${t('shop.gemTitle', { tag: firstTag })}</div>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
-            <button class="btn-cartoon btn-blue shop-gem-btn" data-gems="${300 * gemMult}" data-price="₩1,500" style="padding:8px 4px;font-size:12px;">💎 ${300 * gemMult}<br><small>₩1,500</small></button>
-            <button class="btn-cartoon btn-pink shop-gem-btn" data-gems="${1000 * gemMult}" data-price="₩4,900" style="padding:8px 4px;font-size:12px;">💎 ${1000 * gemMult}<br><small>₩4,900</small></button>
-            <button class="btn-cartoon btn-yellow shop-gem-btn" data-gems="${3000 * gemMult}" data-price="₩11,900" style="padding:8px 4px;font-size:12px;">💎 ${3000 * gemMult}<br><small>₩11,900</small></button>
+            <button class="btn-cartoon btn-blue shop-gem-btn" data-gems="${300 * gemMult}" data-price="₩1,500" style="padding:8px 4px;font-size:12px;">💎 ${300 * gemMult}<br><small>${t('shop.trialFree')}</small></button>
+            <button class="btn-cartoon btn-pink shop-gem-btn" data-gems="${1000 * gemMult}" data-price="₩4,900" style="padding:8px 4px;font-size:12px;">💎 ${1000 * gemMult}<br><small>${t('shop.trialFree')}</small></button>
+            <button class="btn-cartoon btn-yellow shop-gem-btn" data-gems="${3000 * gemMult}" data-price="₩11,900" style="padding:8px 4px;font-size:12px;">💎 ${3000 * gemMult}<br><small>${t('shop.trialFree')}</small></button>
           </div>
+          <div style="font-size:10px;color:#94a3b8;margin-top:6px;text-align:center;">${t('shop.priceLater', { price: '₩1,500 · ₩4,900 · ₩11,900' })}</div>
         </div>
         <div class="card-box">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="font-size:15px;">🪙 아뜰리에 금고</div>
-              <div style="font-size:12px;color:#475569;">💎 50개 → 🪙 600개 교환</div>
+              <div style="font-size:15px;">${t('shop.vaultTitle')}</div>
+              <div style="font-size:12px;color:#475569;">${t('shop.vaultDesc')}</div>
             </div>
-            <button class="btn-cartoon btn-yellow" id="buy-coins">💎 50 교환</button>
+            <button class="btn-cartoon btn-yellow" id="buy-coins">${t('shop.vaultBtn')}</button>
           </div>
         </div>
       `;
       if (!save.noAdsBoost) {
         $('buy-noads-boost').onclick = () => {
-          if (!confirm('[테스트 결제] 광고 제거 + 2배 부스트 (₩3,900)를 활성화할까요?')) return;
           save.noAdsBoost = true;
           save.gems += 300;
           save.shopCount = (save.shopCount || 0) + 1;
@@ -233,11 +318,11 @@
           SFX.playEvolve();
           renderLobby();
           openDrawer('shop');
+          showToast(t('shop.trialApplied'));
         };
       }
       if (!save.starterClaimed) {
         $('buy-starter').onclick = () => {
-          if (!confirm('[테스트 결제] 초보자 스타트 번들 (₩1,500)을 구매할까요?')) return;
           save.gems += 500;
           save.coins += 1000;
           save.starterClaimed = true;
@@ -246,13 +331,12 @@
           SFX.playFever();
           renderLobby();
           openDrawer('shop');
+          showToast(t('shop.trialApplied'));
         };
       }
       body.querySelectorAll('.shop-gem-btn').forEach((btn) => {
         btn.onclick = () => {
           const g = Number(btn.dataset.gems);
-          const pr = btn.dataset.price;
-          if (!confirm(`[테스트 결제] 💎 ${g}개 (${pr})를 충전할까요?`)) return;
           save.gems += g;
           save.firstChargeUsed = true;
           save.shopCount = (save.shopCount || 0) + 1;
@@ -260,10 +344,11 @@
           SFX.playFever();
           renderLobby();
           openDrawer('shop');
+          showToast(t('shop.trialApplied'));
         };
       });
       $('buy-coins').onclick = () => {
-        if (save.gems < 50) return alert('다이아가 부족해요!');
+        if (save.gems < 50) return alert(t('shop.needGems'));
         save.gems -= 50;
         save.coins += 600;
         persist();
@@ -272,18 +357,16 @@
         openDrawer('shop');
       };
     } else if (tab === 'vip') {
-      title.textContent = '👑 아뜰리에 VIP 특권';
+      title.textContent = t('drawer.vipTitle');
       body.innerHTML = `
         <div class="card-box" style="background:linear-gradient(135deg,#fef08a,#fffbeb);text-align:center;">
           <div style="font-size:32px;">👑</div>
-          <h3 style="margin:4px 0;">VIP 골드 멤버십</h3>
+          <h3 style="margin:4px 0;">${t('vip.title')}</h3>
           <p style="font-size:13px;color:#475569;margin:0 0 10px;">
-            • 즉시 보석 💎 <b>500개</b> + 코인 🪙 <b>1,000개</b> 지급!<br/>
-            • 모든 스테이지 보상 <b>영구 2배</b> (코인·보석)!<br/>
-            • 모든 영웅 공격력 <b>+15% 영구 버프</b>!
+            ${t('vip.desc')}
           </p>
           <button class="btn-cartoon ${save.vipActive ? 'btn-mint' : 'btn-pink'}" id="btn-activate-vip" ${save.vipActive ? 'disabled' : ''}>
-            ${save.vipActive ? 'VIP 특권 적용 중 ✓' : '무료 VIP 체험 활성화!'}
+            ${save.vipActive ? t('vip.active') : t('vip.activate')}
           </button>
         </div>
       `;
@@ -300,19 +383,20 @@
         };
       }
     } else if (tab === 'quest') {
-      title.textContent = '📜 아뜰리에 퀘스트';
+      title.textContent = t('drawer.questTitle');
       body.innerHTML = QUESTS.map((q) => {
         const cur = Math.min(q.target, getQuestStat(save, q.stat));
         const ok = cur >= q.target;
         const claimed = save.questClaims.includes(q.id);
+        const reward = `${q.rewardGems ? `💎${q.rewardGems} ` : ''}${q.rewardCoins ? `🪙${q.rewardCoins}` : ''}`;
         return `
           <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="font-size:15px;">${q.icon} ${q.title}</div>
-              <div style="font-size:12px;color:#475569;">진행: ${cur}/${q.target} · 보상: ${q.rewardGems ? `💎${q.rewardGems} ` : ''}${q.rewardCoins ? `🪙${q.rewardCoins}` : ''}</div>
+              <div style="font-size:15px;">${q.icon} ${L(q, 'title')}</div>
+              <div style="font-size:12px;color:#475569;">${t('quest.progress', { cur, target: q.target, reward })}</div>
             </div>
             <button class="btn-cartoon ${ok && !claimed ? 'btn-mint' : ''} q-claim" data-id="${q.id}" ${!ok || claimed ? 'disabled' : ''}>
-              ${claimed ? '완료 ✓' : ok ? '수령!' : '진행중'}
+              ${claimed ? t('quest.done') : ok ? t('quest.claim') : t('quest.going')}
             </button>
           </div>
         `;
@@ -331,54 +415,63 @@
         };
       });
     } else if (tab === 'codex') {
-      title.textContent = '📖 아뜰리에 대도감';
+      title.textContent = t('drawer.codexTitle');
       const heroHtml = HEROES.map((h) => {
         const ok = save.unlocked.includes(h.id);
         return `<div style="text-align:center;background:#fff;border:2.5px solid #1e1b4b;border-radius:12px;padding:8px;">
           <img src="${h.img}" style="width:52px;height:52px;object-fit:contain;${ok ? '' : 'filter:brightness(0.15);'}" />
-          <div style="font-size:12px;">${ok ? h.name.split(' ')[0] : '???'}</div>
+          <div style="font-size:12px;">${ok ? L(h).split(' ')[0] : '???'}</div>
         </div>`;
       }).join('');
       const wepHtml = Object.values(WEAPONS).map((w) => {
         const ok = (save.discoveredWeapons || []).includes(w.id);
         return `<div class="card-box" style="padding:8px 10px;margin-bottom:6px;font-size:13px;">
-          <b>${w.icon} ${ok ? w.name : '???'}</b> → <span style="color:#9333ea;">${ok ? w.evoName : '진화 미발견'}</span>
+          <b>${w.icon} ${ok ? L(w) : '???'}</b> → <span style="color:#9333ea;">${ok ? L(w, 'evoName') : t('codex.evoNotFound')}</span>
         </div>`;
       }).join('');
       const mobHtml = MOBS.map((m) => {
         const ok = (save.discoveredMobs || []).includes(m.id);
         return `<div class="card-box" style="display:flex;align-items:center;gap:10px;padding:8px;margin-bottom:6px;">
           <img src="${m.img}" style="width:42px;height:42px;object-fit:contain;${ok ? '' : 'filter:brightness(0.15);'}" />
-          <div><div style="font-size:14px;">${ok ? m.name : '미발견 몬스터'}</div><div style="font-size:11px;color:#475569;">${ok ? m.desc : '전투에서 만나보세요!'}</div></div>
+          <div><div style="font-size:14px;">${ok ? L(m) : t('codex.unknownMob')}</div><div style="font-size:11px;color:#475569;">${ok ? L(m, 'desc') : t('codex.meetMob')}</div></div>
+        </div>`;
+      }).join('');
+      const arcHtml = ARCANA.map((a) => {
+        const ok = (save.discoveredArcanas || []).includes(a.id);
+        return `<div class="card-box" style="padding:8px 10px;margin-bottom:6px;font-size:13px;">
+          <b>${ok ? a.icon : '🎴'} ${ok ? L(a) : '???'}</b>
+          <div style="font-size:11px;color:#475569;margin-top:2px;">${ok ? L(a, 'desc') : t('codex.meetMob')}</div>
         </div>`;
       }).join('');
       body.innerHTML = `
-        <div style="font-size:14px;margin-bottom:6px;">🦸 영웅 (${save.unlocked.length}/${HEROES.length})</div>
+        <div style="font-size:14px;margin-bottom:6px;">${t('codex.heroes', { n: save.unlocked.length, total: HEROES.length })}</div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px;">${heroHtml}</div>
-        <div style="font-size:14px;margin-bottom:6px;">⚔️ 무기 & 진화 레시피</div>
+        <div style="font-size:14px;margin-bottom:6px;">${t('codex.weapons')}</div>
         ${wepHtml}
-        <div style="font-size:14px;margin:10px 0 6px;">👾 몬스터 도감</div>
+        <div style="font-size:14px;margin:10px 0 6px;">🎴 ${I18N.isEn ? 'Arcana Cards' : '아르카나 카드'}</div>
+        ${arcHtml}
+        <div style="font-size:14px;margin:10px 0 6px;">${t('codex.mobs')}</div>
         ${mobHtml}
       `;
     } else if (tab === 'secret') {
-      title.textContent = '🔮 비밀의 방 (시크릿)';
+      title.textContent = t('drawer.secretTitle');
       const listHtml = SECRETS.map((s) => {
         const ok = (save.secretsUnlocked || []).includes(s.id);
         return `<div class="card-box" style="background:${ok ? '#ecfdf5' : '#f8fafc'};">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <b>${ok ? '🔓' : '🔒'} ${s.title}</b>
-            <span style="font-size:12px;color:${ok ? '#059669' : '#64748b'};">${ok ? '해금됨!' : '미해금'}</span>
+            <b>${ok ? '🔓' : '🔒'} ${L(s, 'title')}</b>
+            <span style="font-size:12px;color:${ok ? '#059669' : '#64748b'};">${ok ? t('secret.unlocked') : t('secret.locked')}</span>
           </div>
-          <div style="font-size:12px;color:#475569;margin-top:3px;">힌트: ${s.hint}</div>
-          <div style="font-size:12px;color:#9333ea;margin-top:2px;">효과: ${s.bonus}</div>
+          <div style="font-size:12px;color:#475569;margin-top:3px;">${t('secret.hint', { hint: L(s, 'hint') })}</div>
+          <div style="font-size:12px;color:#9333ea;margin-top:2px;">${t('secret.effect', { bonus: L(s, 'bonus') })}</div>
         </div>`;
       }).join('');
       body.innerHTML = `
         <div class="card-box" style="background:#fef9c3;">
-          <div style="font-size:14px;margin-bottom:6px;">✨ 비밀 주문 입력</div>
+          <div style="font-size:14px;margin-bottom:6px;">${t('secret.codeTitle')}</div>
           <div style="display:flex;gap:6px;">
-            <input id="secret-code-input" placeholder="예: PICKLE 또는 COLOR100" style="flex:1;padding:8px 10px;border:2.5px solid #1e1b4b;border-radius:10px;font-family:inherit;" />
-            <button class="btn-cartoon btn-pink" id="btn-secret-submit">입력</button>
+            <input id="secret-code-input" placeholder="${t('secret.codePlaceholder')}" style="flex:1;padding:8px 10px;border:2.5px solid #1e1b4b;border-radius:10px;font-family:inherit;" />
+            <button class="btn-cartoon btn-pink" id="btn-secret-submit">${t('secret.enter')}</button>
           </div>
         </div>
         ${listHtml}
@@ -389,18 +482,18 @@
           save.secretsUnlocked.push('sec_code_pickle');
           save.gems += 300; save.coins += 1000;
           persist(); SFX.playFever(); renderLobby(); openDrawer('secret');
-          alert('🔮 비밀 주문 [PICKLE] 성공!\n💎 +300 & 🪙 +1,000 지급!');
+          alert(t('secret.okP'));
         } else if (code === 'COLOR100' && !save.secretsUnlocked.includes('sec_code_100m')) {
           save.secretsUnlocked.push('sec_code_100m');
           save.gems += 500;
           persist(); SFX.playFever(); renderLobby(); openDrawer('secret');
-          alert('🔮 비밀 주문 [COLOR100] 성공!\n💎 +500 지급!');
+          alert(t('secret.okC'));
         } else {
-          alert('주문이 틀렸거나 이미 사용한 주문이에요! (힌트: PICKLE / COLOR100)');
+          alert(t('secret.wrong'));
         }
       };
     } else if (tab === 'heroes') {
-      title.textContent = `🦸 영웅 선택 (${save.unlocked.length}/${HEROES.length})`;
+      title.textContent = t('drawer.heroesTitle', { n: save.unlocked.length, total: HEROES.length });
       body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">` +
         HEROES.map((h, idx) => {
           const unlocked = save.unlocked.includes(h.id);
@@ -410,11 +503,11 @@
             <div class="card-box" style="margin:0;text-align:center;border-color:${selected ? '#ff2a78' : '#1e1b4b'};background:${selected ? 'linear-gradient(180deg,#fff0f6,#fffbeb)' : '#fff'};">
               <div class="rarity-tag rarity-${h.rarity}" style="display:inline-block;margin-bottom:4px;">${h.rarity}</div>
               <img src="${h.img}" style="width:76px;height:76px;object-fit:contain;display:block;margin:0 auto;${unlocked ? '' : 'filter:grayscale(0.9) brightness(0.6);'}" />
-              <div style="font-size:13px;font-weight:700;margin:4px 0 2px;">${h.name}</div>
-              <div style="font-size:11px;color:#64748b;margin-bottom:6px;">${WEAPONS[h.startWeapon].icon} ${WEAPONS[h.startWeapon].name}</div>
+              <div style="font-size:13px;font-weight:700;margin:4px 0 2px;">${L(h)}</div>
+              <div style="font-size:11px;color:#64748b;margin-bottom:6px;">${WEAPONS[h.startWeapon].icon} ${L(WEAPONS[h.startWeapon])}</div>
               ${unlocked
-                ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} hero-pick-btn" data-idx="${idx}" style="width:100%;padding:6px 8px;font-size:12px;">${selected ? `출전 중 Lv.${lv}` : `선택 (Lv.${lv})`}</button>`
-                : `<button class="btn-cartoon btn-yellow hero-gacha-btn" style="width:100%;padding:6px 8px;font-size:12px;">🔒 뽑기 해금</button>`
+                ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} hero-pick-btn" data-idx="${idx}" style="width:100%;padding:6px 8px;font-size:12px;">${selected ? t('hero.selected', { lv }) : t('hero.pick', { lv })}</button>`
+                : `<button class="btn-cartoon btn-yellow hero-gacha-btn" style="width:100%;padding:6px 8px;font-size:12px;">${t('hero.gacha')}</button>`
               }
             </div>
           `;
@@ -434,26 +527,43 @@
         b.onclick = () => openDrawer('gacha');
       });
     } else if (tab === 'stages') {
-      title.textContent = '🗺️ 스테이지 선택 & 해금';
-      body.innerHTML = STAGES.map((st) => {
+      title.textContent = t('drawer.stagesTitle');
+      const hyperOn = !!save.hyperMode;
+      body.innerHTML = `
+        <div class="hyper-row">
+          <div>
+            <div style="font-size:15px;">${t('stages.hyperTitle')}</div>
+            <small>${t('stages.hyperDesc')}</small>
+          </div>
+          <button class="hyper-switch ${hyperOn ? 'on' : ''}" id="btn-hyper-toggle">${hyperOn ? t('stages.hyperOn') : t('stages.hyperOff')}</button>
+        </div>
+      ` + STAGES.map((st) => {
         const unlocked = save.unlockedStages.includes(st.id);
         const selected = save.selectedStage === st.id;
+        const state = unlocked ? t('stages.unlocked') : L(st, 'unlockText');
         return `
           <div class="card-box" style="border-color:${selected ? '#ff2a78' : '#1e1b4b'};background:${selected ? '#fff0f6' : '#fff'};">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div>
-                <div style="font-size:16px;">${st.icon} Stage ${st.num}. ${st.name}</div>
-                <div style="font-size:12px;color:#475569;">${st.desc}</div>
-                <div style="font-size:11px;color:#9333ea;margin-top:2px;">적 강함 ${st.enemyMult}x · 보상 ${st.rewardMult}x · ${unlocked ? '해금 완료' : st.unlockText}</div>
+                <div style="font-size:16px;">${st.icon} Stage ${st.num}. ${L(st)}</div>
+                <div style="font-size:12px;color:#475569;">${L(st, 'desc')}</div>
+                <div style="font-size:11px;color:#9333ea;margin-top:2px;">${t('stages.enemy', { e: st.enemyMult, r: st.rewardMult, state })}</div>
               </div>
               ${unlocked
-                ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} st-pick" data-id="${st.id}">${selected ? '선택됨 ✓' : '선택'}</button>`
-                : `<button class="btn-cartoon btn-yellow st-unlock" data-id="${st.id}" data-cost="${st.skipGems}">💎 ${st.skipGems} 해금</button>`
+                ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} st-pick" data-id="${st.id}">${selected ? t('stages.selected') : t('stages.pick')}</button>`
+                : `<button class="btn-cartoon btn-yellow st-unlock" data-id="${st.id}" data-cost="${st.skipGems}">${t('stages.skip', { g: st.skipGems })}</button>`
               }
             </div>
           </div>
         `;
       }).join('');
+      $('btn-hyper-toggle').onclick = () => {
+        save.hyperMode = !save.hyperMode;
+        persist();
+        SFX.playPop();
+        renderLobby();
+        openDrawer('stages');
+      };
       body.querySelectorAll('.st-pick').forEach((b) => {
         b.onclick = () => {
           save.selectedStage = b.dataset.id;
@@ -463,7 +573,7 @@
       body.querySelectorAll('.st-unlock').forEach((b) => {
         b.onclick = () => {
           const cost = Number(b.dataset.cost);
-          if (save.gems < cost) return alert(`다이아가 부족해요! (필요: 💎 ${cost})`);
+          if (save.gems < cost) return alert(t('stages.needGems', { g: cost }));
           save.gems -= cost;
           save.unlockedStages.push(b.dataset.id);
           save.selectedStage = b.dataset.id;
@@ -471,24 +581,13 @@
         };
       });
     } else if (tab === 'upgrade') {
-      title.textContent = '⚡ 영구 성장 연구소';
-      const items = [
-        { k: 'atk', name: '💥 물감 파워', desc: '모든 무기 공격력 +10%', base: 80, step: 60, max: 10 },
-        { k: 'hp', name: '💖 하트 캔디', desc: '시작 최대 체력 +15', base: 70, step: 55, max: 10 },
-        { k: 'cd', name: '⏱️ 가속 시계', desc: '무기 공격 쿨타임 -4%', base: 110, step: 80, max: 8 },
-        { k: 'spd', name: '👟 스니커즈', desc: '이동 속도 +6%', base: 80, step: 60, max: 8 },
-        { k: 'area', name: '🍓 거대 붓', desc: '무기 크기·색칠 범위 +8%', base: 100, step: 75, max: 8 },
-        { k: 'magnet', name: '🧲 별사탕 자석', desc: '보석 획득 범위 +20%', base: 70, step: 55, max: 8 },
-        { k: 'fever', name: '🌈 피버 부스터', desc: '레인보우 피버 충전 +12%', base: 100, step: 75, max: 8 },
-        { k: 'def', name: '🛡️ 젤리 방어막', desc: '몬스터 피해 감소 -5%', base: 120, step: 90, max: 6 },
-        { k: 'greed', name: '🪙 황금 팔레트', desc: '전투 코인·보상 +15%', base: 90, step: 70, max: 10 },
-        { k: 'revive', name: '✨ 부활의 붓', desc: '전투당 무료 자동 부활 +1회!', base: 1200, step: 0, max: 1 },
-      ];
+      title.textContent = t('drawer.upgradeTitle');
+      const items = UPGRADES;
       const totalLv = items.reduce((acc, it) => acc + (save.upgrades[it.k] || 0), 0);
       body.innerHTML = `
         <div class="card-box" style="background:linear-gradient(90deg,#eef2ff,#fce7f3);display:flex;justify-content:space-between;align-items:center;">
-          <div style="font-size:13px;">🏆 총 성장 레벨: <b>Lv.${totalLv}</b></div>
-          <button class="btn-cartoon btn-pink" id="btn-reset-upg" style="padding:5px 10px;font-size:11px;">🔄 초기화(환불)</button>
+          <div style="font-size:13px;">${t('upgrade.total', { n: totalLv })}</div>
+          <button class="btn-cartoon btn-pink" id="btn-reset-upg" style="padding:5px 10px;font-size:11px;">${t('upgrade.reset')}</button>
         </div>
         ${items.map((it) => {
           const lv = save.upgrades[it.k] || 0;
@@ -497,11 +596,11 @@
           return `
             <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div>
-                <div style="font-size:15px;">${it.name} <small style="color:#6366f1;">(${lv}/${it.max})</small></div>
-                <div style="font-size:12px;color:#475569;">${it.desc}</div>
+                <div style="font-size:15px;">${it.icon} ${L(it)} <small style="color:#6366f1;">${t('upgrade.lv', { lv, max: it.max })}</small></div>
+                <div style="font-size:12px;color:#475569;">${L(it, 'desc')}</div>
               </div>
               <button class="btn-cartoon ${isMax ? 'btn-mint' : 'btn-yellow'} upg-btn" data-k="${it.k}" data-cost="${cost}" ${isMax ? 'disabled' : ''}>
-                ${isMax ? 'MAX ✓' : `🪙 ${cost}`}
+                ${isMax ? t('upgrade.max') : `🪙 ${cost}`}
               </button>
             </div>
           `;
@@ -513,8 +612,8 @@
           const lv = save.upgrades[it.k] || 0;
           for (let i = 0; i < lv; i++) refund += it.base + i * it.step;
         });
-        if (refund === 0) return alert('초기화할 성장 내역이 없어요!');
-        if (!confirm(`모든 성장을 초기화하고 🪙 ${refund} 코인을 전액 환불받을까요?`)) return;
+        if (refund === 0) return alert(t('upgrade.resetNone'));
+        if (!confirm(t('upgrade.resetAsk', { n: refund }))) return;
         items.forEach((it) => { save.upgrades[it.k] = 0; });
         save.coins += refund;
         persist();
@@ -526,7 +625,7 @@
         b.onclick = () => {
           const k = b.dataset.k;
           const cost = Number(b.dataset.cost);
-          if (save.coins < cost) return alert('코인이 부족해요!');
+          if (save.coins < cost) return alert(t('upgrade.needCoins'));
           save.coins -= cost;
           save.upgrades[k] = (save.upgrades[k] || 0) + 1;
           persist();
@@ -536,23 +635,23 @@
         };
       });
     } else if (tab === 'pass') {
-      title.textContent = '🎫 컬러 시즌 패스';
+      title.textContent = t('drawer.passTitle');
       const tiers = [
-        { req: 15, label: '누적 색칠 15% 달성', reward: '💎 100', gems: 100, coins: 0 },
-        { req: 35, label: '누적 색칠 35% 달성', reward: '🪙 300', gems: 0, coins: 300 },
-        { req: 60, label: '누적 색칠 60% 달성', reward: '💎 250', gems: 250, coins: 0 },
+        { req: 15, label: I18N.isEn ? 'Paint 15% in total' : '누적 색칠 15% 달성', reward: '💎 100', gems: 100, coins: 0 },
+        { req: 35, label: I18N.isEn ? 'Paint 35% in total' : '누적 색칠 35% 달성', reward: '🪙 300', gems: 0, coins: 300 },
+        { req: 60, label: I18N.isEn ? 'Paint 60% in total' : '누적 색칠 60% 달성', reward: '💎 250', gems: 250, coins: 0 },
       ];
-      body.innerHTML = tiers.map((t, idx) => {
-        const ok = save.bestPaint >= t.req;
+      body.innerHTML = tiers.map((tier, idx) => {
+        const ok = save.bestPaint >= tier.req;
         const claimed = save.passClaims.includes(idx);
         return `
           <div class="card-box" style="display:flex;justify-content:space-between;align-items:center;">
             <div>
-              <div style="font-size:15px;">${t.label}</div>
-              <div style="font-size:12px;color:#475569;">보상: ${t.reward} (현재 최고 ${save.bestPaint}%)</div>
+              <div style="font-size:15px;">${tier.label}</div>
+              <div style="font-size:12px;color:#475569;">${t('pass.reward', { reward: tier.reward })} · ${I18N.isEn ? 'best' : '현재 최고'} ${save.bestPaint}%</div>
             </div>
             <button class="btn-cartoon ${ok && !claimed ? 'btn-mint' : ''} pass-claim" data-idx="${idx}" ${!ok || claimed ? 'disabled' : ''}>
-              ${claimed ? '수령 완료' : ok ? '받기!' : '잠김'}
+              ${claimed ? t('pass.claimed') : ok ? t('pass.claim') : t('pass.locked')}
             </button>
           </div>
         `;
@@ -560,9 +659,9 @@
       body.querySelectorAll('.pass-claim').forEach((b) => {
         b.onclick = () => {
           const idx = Number(b.dataset.idx);
-          const t = tiers[idx];
-          save.gems += t.gems;
-          save.coins += t.coins;
+          const tier = tiers[idx];
+          save.gems += tier.gems;
+          save.coins += tier.coins;
           save.passClaims.push(idx);
           persist();
           SFX.playFever();
@@ -572,11 +671,10 @@
       });
     }
   }
-
   function runGacha(count, cost) {
     const save = getSave();
     if (save.gems < cost) {
-      alert(`다이아가 부족해요! (필요: 💎 ${cost})\n상점 탭에서 무료 스타터 패키지를 받아보세요!`);
+      alert(t('gacha.need', { cost }));
       return;
     }
     save.gems -= cost;
@@ -616,23 +714,22 @@
     const stage = $('gacha-stage');
     fx.classList.remove('hidden');
     stage.innerHTML = `
-      <h2 style="font-size:26px;margin:0;">✨ 무지개 보물상자 오픈! ✨</h2>
+      <h2 style="font-size:26px;margin:0;">${t('gacha.opened')}</h2>
       <div class="gacha-grid">
         ${results.map((r) => `
           <div class="gacha-item">
             <img src="${r.hero.img}" />
-            <div style="font-size:13px;">${r.hero.name}</div>
+            <div style="font-size:13px;">${L(r.hero)}</div>
             <div style="font-size:11px;color:${r.isNew ? '#ff2a78' : '#64748b'};">
-              ${r.isNew ? '🎉 NEW 해금!' : '중복 🪙 +120'}
+              ${r.isNew ? t('gacha.newHero') : t('gacha.dupShort')}
             </div>
           </div>
         `).join('')}
       </div>
-      <button class="btn-cartoon btn-yellow" id="close-gacha-fx" style="width:100%;">확인!</button>
+      <button class="btn-cartoon btn-yellow" id="close-gacha-fx" style="width:100%;">${t('gacha.confirm')}</button>
     `;
     $('close-gacha-fx').onclick = () => fx.classList.add('hidden');
   }
-
   document.querySelectorAll('[data-tab]').forEach((b) => {
     b.onclick = () => {
       SFX.playPop();
@@ -686,6 +783,23 @@
       this.greedMult = (1 + (this.save.upgrades.greed || 0) * 0.15) * this.stage.rewardMult * (this.save.vipActive ? 2.0 : 1.0) * boostGreed;
       this.noHitTime = 0;
 
+      // v17: 하이퍼 모드 · 아르카나 · 크리티컬
+      this.hyper = !!this.save.hyperMode;
+      this.hyperReward = this.hyper ? HYPER.rewardMult : 1;
+      this.xpPerGem = 3 * (this.hyper ? HYPER.xpMult : 1);
+      if (this.hyper) this.greedMult *= HYPER.rewardMult;
+      this.arcanas = [];
+      this.bossKillsThisRun = 0;
+      this.secondArcanaOffered = false;
+      this.limitBreak = 0;
+      this.critChance = 0.12;
+      this.critMult = 1.85;
+      this.feverGainMult = 1;
+      this.feverDuration = 8.0;
+      this.nextEliteAt = 22;
+      this.eliteCount = 0;
+      this.bossPending = false;
+
       // 고화질 심리스 스테이지 지형 타일 + 2.5D 월드 오브젝트 + 환경 파티클 + 실시간 페인트 RenderTexture
       this.physics.world.setBounds(0, 0, WORLD, WORLD);
       const tileKey = `tile_${this.stage.id}`;
@@ -706,6 +820,7 @@
       this.gems = this.physics.add.group();
       this.chests = this.physics.add.group();
       this.projectiles = this.physics.add.group();
+      this.eBullets = this.physics.add.group();
       this.rollers = [];
 
       // 플레이어
@@ -790,15 +905,18 @@
       // 충돌 처리
       this.physics.add.overlap(this.projectiles, this.enemies, this.onProjHit, null, this);
       this.physics.add.overlap(this.player, this.enemies, this.onPlayerHit, null, this);
+      this.physics.add.overlap(this.player, this.eBullets, this.onEnemyBulletHit, null, this);
       this.physics.add.overlap(this.player, this.gems, this.onCollectGem, null, this);
       this.physics.add.overlap(this.player, this.chests, this.onCollectChest, null, this);
 
-      // 스폰 루프
-      this.time.addEvent({ delay: 850, loop: true, callback: () => !this.paused && this.spawnWave() });
+      // 스폰 루프 (하이퍼 모드는 더 빠르게)
+      this.time.addEvent({ delay: this.hyper ? HYPER.spawnDelay : 850, loop: true, callback: () => !this.paused && this.spawnWave() });
       this.time.addEvent({ delay: 160, loop: true, callback: () => !this.paused && this.trailPaint() });
 
       // 시작 시 중앙 깔끔한 스플래시 한 방
       this.stampSplash(this.player.x, this.player.y, 85, this.hero.color);
+      // 판 시작 전 고른 아르카나 적용
+      runArcanas.forEach((id) => this.applyArcana(id));
       this.updateHUD();
       SFX.playTrack(this.stage.id);
     }
@@ -927,6 +1045,17 @@
         g.generateTexture('note_tex', 28, 28);
         g.destroy();
       }
+      if (!this.textures.exists('ink_tex')) {
+        const g = this.make.graphics({ add: false });
+        g.fillStyle(0x7c2d12, 1);
+        g.lineStyle(3, 0x1e1b4b, 1);
+        g.fillCircle(14, 14, 10);
+        g.strokeCircle(14, 14, 10);
+        g.fillStyle(0xffffff, 0.55);
+        g.fillCircle(10, 9, 3);
+        g.generateTexture('ink_tex', 28, 28);
+        g.destroy();
+      }
     }
 
     stampSplash(x, y, size, color) {
@@ -945,11 +1074,19 @@
         this.paintedCells[idx] = 1;
         this.paintedCount++;
         if (this.feverTimer <= 0) {
-          const gain = (this.hero.id === 'aurora' ? 2.4 : 1.6) * (this.feverMult || 1);
+          const gain = (this.hero.id === 'aurora' ? 2.4 : 1.6) * (this.feverMult || 1) * (this.feverGainMult || 1);
           this.fever = Math.min(100, this.fever + gain);
           if (this.fever >= 100) this.triggerFever();
         }
       }
+    }
+
+    // 지정 위치에 물감을 칠함 (범위 공격/폭발에서 사용)
+    paintAt(x, y, size) {
+      const col = this.feverTimer > 0
+        ? PALETTE[Math.floor(Math.random() * PALETTE.length)]
+        : this.hero.color;
+      this.stampSplash(x, y, size, col);
     }
 
     isOnPainted(x, y) {
@@ -959,13 +1096,15 @@
     }
 
     triggerFever() {
-      this.feverTimer = 8.0;
+      this.feverTimer = this.feverDuration || 8.0;
       this.fever = 100;
       this.save.totalFevers = (this.save.totalFevers || 0) + 1;
       SFX.playFever();
       SFX.setFever(true);
       this.cameras.main.flash(350, 255, 240, 120);
-      this.showFloatText(this.player.x, this.player.y - 45, '🌈 RAINBOW FEVER!!', '#ff2a78', 22);
+      this.cameras.main.shake(220, 0.006);
+      this.hitFlash(this.player.x, this.player.y, 110, 0xffd400);
+      this.showFloatText(this.player.x, this.player.y - 45, t('bt.feuer'), '#ff2a78', 22);
     }
 
     trailPaint() {
@@ -1014,7 +1153,7 @@
       if (!w || this.weapons[id] < 5 || this.evolved[id] || !(this.passives[w.pair] >= 1)) return false;
       this.evolved[id] = true;
       SFX.playEvolve();
-      const banner = this.add.text(this.player.x, this.player.y - 58, `🌟 초월 진화! ${w.evoName}!`, {
+      const banner = this.add.text(this.player.x, this.player.y - 58, t('bt.evolve', { name: L(w, 'evoName') }), {
         fontFamily: 'Jua', fontSize: '20px', color: '#ffd400', stroke: '#1e1b4b', strokeThickness: 5
       }).setOrigin(0.5).setDepth(30);
       this.tweens.add({ targets: banner, y: banner.y - 45, alpha: 0, duration: 1600, onComplete: () => banner.destroy() });
@@ -1057,13 +1196,17 @@
         this.spawnChest(this.player.x + (Math.random() - 0.5) * 260, this.player.y + (Math.random() - 0.5) * 260);
         this.nextChestAt += 30;
       }
-      if (this.elapsed >= this.nextBossAt && !this.boss) {
-        this.spawnBoss();
+      if (this.elapsed >= this.nextBossAt && !this.boss && !this.bossPending) {
+        this.warnBoss();
         this.nextBossAt += 45;
       }
-      const count = 2 + Math.floor(this.elapsed / 22);
+      if (this.elapsed >= this.nextEliteAt && !this.bossPending) {
+        this.spawnElite();
+        this.nextEliteAt += 24;
+      }
+      const count = 2 + Math.floor(this.elapsed / 22) + (this.hyper ? HYPER.countBonus : 0);
       const keys = ['mob_ink', 'mob_dust', 'mob_octo'];
-      for (let i = 0; i < Math.min(7, count); i++) {
+      for (let i = 0; i < Math.min(8, count); i++) {
         const ang = Math.random() * Math.PI * 2;
         const dist = 330 + Math.random() * 110;
         const x = Phaser.Math.Clamp(this.player.x + Math.cos(ang) * dist, 30, WORLD - 30);
@@ -1073,31 +1216,280 @@
         const m = this.enemies.create(x, y, key).setDepth(8);
         m.setDisplaySize(46, 46);
         m.body.setCircle(16, m.width / 2 - 16, m.height / 2 - 16);
-        m.hp = (18 + this.elapsed * 0.9) * this.stage.enemyMult;
+        m.hp = (18 + this.elapsed * 0.9) * this.stage.enemyMult * (this.hyper ? 1.12 : 1);
         m.maxHp = m.hp;
-        m.spd = (65 + Math.min(75, this.elapsed * 0.6)) * (0.9 + this.stage.enemyMult * 0.1);
+        m.spd = (65 + Math.min(75, this.elapsed * 0.6)) * (0.9 + this.stage.enemyMult * 0.1) * (this.hyper ? HYPER.enemySpeed : 1);
         m.isBoss = false;
         m.frozenUntil = 0;
       }
     }
 
-    spawnBoss() {
+    // 보스 예고: 바닥 경고선 + 느낌표 → 1.4초 뒤 실제 등장
+    warnBoss() {
       const ang = Math.random() * Math.PI * 2;
-      const x = Phaser.Math.Clamp(this.player.x + Math.cos(ang) * 320, 60, WORLD - 60);
-      const y = Phaser.Math.Clamp(this.player.y + Math.sin(ang) * 320, 60, WORLD - 60);
+      const x = Phaser.Math.Clamp(this.player.x + Math.cos(ang) * 320, 80, WORLD - 80);
+      const y = Phaser.Math.Clamp(this.player.y + Math.sin(ang) * 320, 80, WORLD - 80);
+      this.bossPending = true;
+      SFX.playBossWarn();
+      showWaveWarn(t('bt.warning'));
+      this.cameras.main.shake(240, 0.006);
+
+      const ring = this.add.circle(x, y, 120, 0xff2a78, 0.16).setDepth(5);
+      ring.setStrokeStyle(6, 0xff2a78, 0.95);
+      const mark = this.add.text(x, y - 4, '!', {
+        fontFamily: 'Nunito, Jua', fontSize: '70px', color: '#ff2a78', stroke: '#ffffff', strokeThickness: 9,
+      }).setOrigin(0.5).setDepth(6);
+      this.tweens.add({ targets: ring, scale: { from: 0.35, to: 1 }, alpha: { from: 1, to: 0.2 }, duration: 1400, ease: 'Cubic.easeOut' });
+      this.tweens.add({ targets: mark, scale: { from: 0.7, to: 1.2 }, yoyo: true, repeat: 3, duration: 175 });
+
+      this.time.delayedCall(1400, () => {
+        ring.destroy();
+        mark.destroy();
+        if (!this.scene.isActive()) { this.bossPending = false; return; }
+        this.bossPending = false;
+        this.spawnBoss(x, y);
+      });
+    }
+
+    spawnBoss(x0, y0) {
+      const ang = Math.random() * Math.PI * 2;
+      const x = x0 !== undefined ? x0 : Phaser.Math.Clamp(this.player.x + Math.cos(ang) * 320, 60, WORLD - 60);
+      const y = y0 !== undefined ? y0 : Phaser.Math.Clamp(this.player.y + Math.sin(ang) * 320, 60, WORLD - 60);
       const b = this.enemies.create(x, y, 'mob_boss').setDepth(9);
       b.setDisplaySize(108, 108);
       b.body.setCircle(38, b.width / 2 - 38, b.height / 2 - 38);
-      b.hp = 420 + this.elapsed * 8;
+      b.hp = (420 + this.elapsed * 8) * (this.hyper ? 1.2 : 1);
       b.maxHp = b.hp;
       b.spd = 78;
       b.isBoss = true;
+      b.isElite = false;
       b.frozenUntil = 0;
+      b.pattern = Math.random() < 0.5 ? 'dash' : 'barrage';
+      b.nextAttackAt = this.time.now + 2000;
+      b.tellUntil = 0;
+      b.dashUntil = 0;
+      b.aura = this.add.circle(x, y, 62, 0xff2a78, 0.12).setDepth(7);
       this.boss = b;
+      const bossTitle = $('hud-boss-title');
+      if (bossTitle) bossTitle.textContent = t('hud.bossName');
       $('hud-boss-bar').classList.remove('hidden');
+      this.showFloatText(this.player.x, this.player.y - 62, t('bt.bossAppear'), '#be123c', 22);
+      this.cameras.main.shake(300, 0.012);
+      this.cameras.main.flash(220, 255, 60, 120);
+    }
+
+    // 엘리트: 보스보다 약하지만 경고 후 돌진/탄막 패턴
+    spawnElite() {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 300 + Math.random() * 80;
+      const x = Phaser.Math.Clamp(this.player.x + Math.cos(ang) * dist, 60, WORLD - 60);
+      const y = Phaser.Math.Clamp(this.player.y + Math.sin(ang) * dist, 60, WORLD - 60);
+      const keys = ['mob_ink', 'mob_dust', 'mob_octo'];
+      const key = keys[Math.floor(Math.random() * keys.length)];
+      const e = this.enemies.create(x, y, key).setDepth(8);
+      e.setDisplaySize(74, 74);
+      e.body.setCircle(26, e.width / 2 - 26, e.height / 2 - 26);
+      e.setTint(0xffd400);
+      e.hp = (150 + this.elapsed * 7) * this.stage.enemyMult;
+      e.maxHp = e.hp;
+      e.spd = (58 + Math.min(50, this.elapsed * 0.4)) * (this.hyper ? HYPER.enemySpeed : 1);
+      e.isBoss = false;
+      e.isElite = true;
+      e.frozenUntil = 0;
+      e.pattern = this.eliteCount % 2 === 0 ? 'dash' : 'barrage';
+      e.nextAttackAt = this.time.now + 1700;
+      e.tellUntil = 0;
+      e.dashUntil = 0;
+      e.aura = this.add.circle(x, y, 42, 0xffd400, 0.2).setDepth(7);
+      this.eliteCount = (this.eliteCount || 0) + 1;
+
+      const warnRing = this.add.circle(x, y, 80, 0xffd400, 0).setDepth(6);
+      warnRing.setStrokeStyle(5, 0xffd400, 0.95);
+      this.tweens.add({ targets: warnRing, scale: { from: 0.4, to: 1 }, alpha: { from: 1, to: 0 }, duration: 900, onComplete: () => warnRing.destroy() });
+      const bang = this.add.text(x, y - 66, '!', {
+        fontFamily: 'Nunito, Jua', fontSize: '34px', color: '#f59e0b', stroke: '#1e1b4b', strokeThickness: 6,
+      }).setOrigin(0.5).setDepth(10);
+      this.tweens.add({ targets: bang, y: y - 92, alpha: 0, duration: 900, onComplete: () => bang.destroy() });
+      showWaveWarn(t('bt.eliteWarning'));
       SFX.playBossWarn();
-      this.showFloatText(this.player.x, this.player.y - 60, '⚠️ WARNING! 먹물 대왕 등장!', '#be123c', 22);
-      this.cameras.main.shake(260, 0.01);
+      this.cameras.main.shake(140, 0.004);
+    }
+
+    // 엘리트/보스 패턴: 예고 → 돌진 또는 탄막
+    updateEnemyPatterns(time) {
+      this.enemies.getChildren().forEach((e) => {
+        if (!e.active) return;
+        if (e.aura) e.aura.setPosition(e.x, e.y);
+        if (!(e.isBoss || e.isElite)) return;
+        if (time < (e.frozenUntil || 0)) return;
+        if (e.dashUntil && time < e.dashUntil) return;
+        if (time < (e.nextAttackAt || 0)) return;
+        this.startEnemyAttack(e, time);
+      });
+      this.eBullets.getChildren().forEach((b) => {
+        if (Phaser.Math.Distance.Between(b.x, b.y, this.player.x, this.player.y) > 1000) b.destroy();
+      });
+    }
+
+    startEnemyAttack(e, time) {
+      const isBoss = !!e.isBoss;
+      const pattern = e.pattern || 'dash';
+      const tell = isBoss ? 640 : 500;
+      e.tellUntil = time + tell;
+      e.nextAttackAt = time + (isBoss ? 3800 : 4300);
+      e.setVelocity(0, 0);
+
+      if (pattern === 'dash') {
+        const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+        const line = this.add.line(0, 0, e.x, e.y, e.x + Math.cos(ang) * 560, e.y + Math.sin(ang) * 560, 0xff2a78, 0.6)
+          .setOrigin(0, 0).setLineWidth(isBoss ? 14 : 9).setDepth(5);
+        this.tweens.add({ targets: line, alpha: 0, duration: tell, onComplete: () => line.destroy() });
+        this.showFloatText(e.x, e.y - 54, t('bt.dash'), '#ff2a78', 16);
+        this.time.delayedCall(tell, () => {
+          if (!e.active || !this.scene.isActive()) return;
+          e.tellUntil = 0;
+          e.dashUntil = this.time.now + 430;
+          const sp = isBoss ? 470 : 400;
+          e.setVelocity(Math.cos(ang) * sp, Math.sin(ang) * sp);
+          this.cameras.main.shake(110, isBoss ? 0.008 : 0.005);
+          this.hitFlash(e.x, e.y, 60, 0xff2a78);
+        });
+      } else {
+        this.showFloatText(e.x, e.y - 54, t('bt.barrage'), '#a855f7', 16);
+        const ring = this.add.circle(e.x, e.y, 30, 0xa855f7, 0.25).setDepth(6);
+        ring.setStrokeStyle(4, 0xa855f7, 0.9);
+        this.tweens.add({ targets: ring, scale: 2.6, alpha: 0, duration: tell, onComplete: () => ring.destroy() });
+        this.time.delayedCall(tell, () => {
+          if (!e.active || !this.scene.isActive()) return;
+          e.tellUntil = 0;
+          this.fireBarrage(e.x, e.y, isBoss ? 12 : 8, isBoss ? 215 : 185, isBoss ? 11 : 8);
+        });
+      }
+    }
+
+    fireBarrage(x, y, count, speed, dmg) {
+      const base = Math.random() * Math.PI * 2;
+      for (let i = 0; i < count; i++) {
+        const a = base + (Math.PI * 2 * i) / count;
+        if (!this.textures.exists('ink_tex')) break;
+        const b = this.eBullets.create(x, y, 'ink_tex').setDepth(12);
+        b.dmg = dmg;
+        b.setScale(0.85 + Math.random() * 0.3);
+        b.setVelocity(Math.cos(a) * speed, Math.sin(a) * speed);
+        this.time.delayedCall(5000, () => b.active && b.destroy());
+      }
+      SFX.playBossWarn();
+      this.cameras.main.shake(90, 0.004);
+    }
+
+    onEnemyBulletHit(player, bullet) {
+      if (!bullet.active || this.paused) return;
+      bullet.destroy();
+      this.takeDamage(Math.max(3, Math.round((bullet.dmg || 8) * (this.defMult || 1))));
+    }
+
+    hasArcana(id) {
+      return this.arcanas.indexOf(id) !== -1;
+    }
+
+    applyArcana(id) {
+      const a = getArcana(id);
+      if (!a || this.hasArcana(id)) return;
+      this.arcanas.push(id);
+      if (!Array.isArray(this.save.discoveredArcanas)) this.save.discoveredArcanas = [];
+      if (!this.save.discoveredArcanas.includes(id)) this.save.discoveredArcanas.push(id);
+
+      if (id === 'glass') {
+        this.baseAtkMult *= 1.35;
+        this.maxHp = Math.max(30, Math.round(this.maxHp * 0.75));
+        this.hp = Math.min(this.hp, this.maxHp);
+        this.drawHpBar();
+      } else if (id === 'magnet') {
+        this.baseMagnet *= 1.9;
+        this.xpPerGem *= 1.5;
+      } else if (id === 'fever') {
+        this.feverGainMult *= 1.6;
+        this.feverDuration += 3;
+      }
+      this.recalcPassives();
+      persist();
+      SFX.playEvolve();
+      if (this.player) {
+        this.showFloatText(this.player.x, this.player.y - 54, t('arcana.picked', { name: L(a) }), '#ffd400', 17);
+        this.cameras.main.flash(230, 255, 240, 150);
+      }
+      this.updateHUD();
+    }
+
+    // 판 시작 전(또는 첫 보스 격파 후) 아르카나 3지선다
+    openArcanaChoice(kind = 'first') {
+      const pool = Phaser.Utils.Array.Shuffle(ARCANA.filter((a) => !this.hasArcana(a.id))).slice(0, 3);
+      if (!pool.length) return;
+      this.paused = true;
+      this.physics.pause();
+      const ribbon = $('arcana-ribbon');
+      const sub = $('arcana-sub');
+      const skip = $('btn-arcana-skip');
+      if (ribbon) ribbon.textContent = t(kind === 'second' ? 'arcana.secondRibbon' : 'arcana.ribbon');
+      if (sub) sub.textContent = t(kind === 'second' ? 'arcana.secondSub' : 'arcana.sub');
+      if (skip) skip.textContent = t(kind === 'second' ? 'arcana.skipSecond' : 'arcana.skip');
+      const box = $('arcana-choices');
+      box.innerHTML = pool.map((a) => `
+        <button class="arcana-card" data-id="${a.id}">
+          <div class="choice-ico">${a.icon}</div>
+          <div class="choice-info">
+            <h3>${L(a)}</h3>
+            <p>${L(a, 'desc')}</p>
+          </div>
+          <span class="choice-tag" style="background:#ffd400;">🎴</span>
+        </button>
+      `).join('');
+      $('arcana-modal').classList.remove('hidden');
+      const close = () => {
+        $('arcana-modal').classList.add('hidden');
+        this.paused = false;
+        this.physics.resume();
+      };
+      box.querySelectorAll('.arcana-card').forEach((btn) => {
+        btn.onclick = () => {
+          this.applyArcana(btn.dataset.id);
+          close();
+          this.updateHUD();
+        };
+      });
+      if (skip) {
+        skip.onclick = () => {
+          close();
+        };
+      }
+    }
+
+    isMaxedBuild() {
+      const wIds = Object.keys(this.weapons);
+      const pIds = Object.keys(this.passives);
+      return wIds.length >= 6 && wIds.every((k) => this.weapons[k] >= 5)
+        && pIds.length >= 6 && pIds.every((k) => this.passives[k] >= 5);
+    }
+
+    // 리미트 브레이크: 모든 장비 만렙 이후에도 무한 미세 성장
+    applyLimitBreak() {
+      this.limitBreak = (this.limitBreak || 0) + 1;
+      this.baseAtkMult *= 1.04;
+      this.baseSpdMult *= 1.015;
+      this.baseAreaMult = (this.baseAreaMult || 1) + 0.02;
+      this.baseCdMult = Math.max(0.4, (this.baseCdMult || 1) * 0.985);
+      this.recalcPassives();
+      SFX.playEvolve();
+      this.cameras.main.shake(190, 0.005);
+      this.cameras.main.flash(220, 255, 230, 120);
+      if (this.player) this.showFloatText(this.player.x, this.player.y - 62, t('levelup.limitFloat', { n: this.limitBreak }), '#ffd400', 20);
+      this.updateHUD();
+    }
+
+    hitFlash(x, y, size, color) {
+      const f = this.add.circle(x, y, size * 0.5, 0xffffff, 0.9).setDepth(16);
+      f.setStrokeStyle(3, color || 0xffffff, 0.9);
+      this.tweens.add({ targets: f, scale: 2.1, alpha: 0, duration: 190, onComplete: () => f.destroy() });
     }
 
     spawnWorldLandmarks() {
@@ -1164,13 +1556,18 @@
 
     update(time, delta) {
       if (this.paused) return;
+      if (this.pendingSecondArcana) {
+        this.pendingSecondArcana = false;
+        this.openArcanaChoice('second');
+        return;
+      }
       const dt = delta / 1000;
       this.elapsed += dt;
       this.noHitTime += dt;
 
       if (this.feverTimer > 0) {
         this.feverTimer -= dt;
-        this.fever = Math.max(0, (this.feverTimer / 8.0) * 100);
+        this.fever = Math.max(0, (this.feverTimer / (this.feverDuration || 8.0)) * 100);
         if (this.feverTimer <= 0) SFX.setFever(false);
       }
 
@@ -1204,8 +1601,11 @@
       this.feverAura.setPosition(this.player.x, this.player.y).setVisible(this.feverTimer > 0);
       if (this.feverTimer > 0) this.feverAura.setScale(1 + Math.sin(time * 0.02) * 0.14);
 
-      // 무기 자동 발사
-      const rateBonus = (onPaint ? 1.25 : 1.0) * (this.feverTimer > 0 ? 2.2 : 1.0);
+      // 무기 자동 발사 (아르카나 '스텝 템포': 빠를수록 공속 UP)
+      let rateBonus = (onPaint ? 1.25 : 1.0) * (this.feverTimer > 0 ? 2.2 : 1.0);
+      if (this.hasArcana('tempo')) {
+        rateBonus *= 1 + Math.min(0.55, Math.max(0, (this.spdMult - 1) * 0.9 + (onPaint ? 0.12 : 0)));
+      }
       this.fireWeapons((dt * rateBonus) / (this.cdMult || 1), time);
 
       // 롤러 & 마법방패 위성 회전 & 색칠
@@ -1227,15 +1627,23 @@
         });
       });
 
-      // 몬스터 추적 & 자석 젬
+      // 몬스터 추적 & 자석 젬 (돌진/예고 중에는 속도 유지)
       this.enemies.getChildren().forEach((e) => {
-        if (time < e.frozenUntil) {
+        if (time < (e.frozenUntil || 0)) {
           e.setVelocity(0, 0);
           return;
         }
+        if (e.tellUntil && time < e.tellUntil) {
+          e.setVelocity(0, 0);
+          return;
+        }
+        if (e.dashUntil && time < e.dashUntil) return;
         const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
         e.setVelocity(Math.cos(ang) * e.spd, Math.sin(ang) * e.spd);
       });
+
+      // 엘리트 · 보스 패턴 (예고 → 돌진/탄막)
+      this.updateEnemyPatterns(time);
 
       this.gems.getChildren().forEach((g) => {
         const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, g.x, g.y);
@@ -1255,92 +1663,38 @@
     }
 
     fireWeapons(dt, time) {
-      if (this.weapons.hammer) {
-        this.wTimers.hammer -= dt;
-        if (this.wTimers.hammer <= 0) {
-          this.wTimers.hammer = Math.max(0.55, 1.35 - this.weapons.hammer * 0.12);
-          this.castHammer();
-        }
-      }
-      if (this.weapons.bubble) {
-        this.wTimers.bubble -= dt;
-        if (this.wTimers.bubble <= 0) {
-          this.wTimers.bubble = Math.max(0.32, 0.85 - this.weapons.bubble * 0.08);
-          this.castBubble();
-        }
-      }
-      if (this.weapons.duck) {
-        this.wTimers.duck -= dt;
-        if (this.wTimers.duck <= 0) {
-          this.wTimers.duck = Math.max(0.65, 1.5 - this.weapons.duck * 0.12);
-          this.castDuck();
-        }
-      }
-      if (this.weapons.popcorn) {
-        this.wTimers.popcorn -= dt;
-        if (this.wTimers.popcorn <= 0) {
-          this.wTimers.popcorn = Math.max(0.75, 1.75 - this.weapons.popcorn * 0.14);
-          this.castPopcorn();
-        }
-      }
-      if (this.weapons.lemon) {
-        this.wTimers.lemon -= dt;
-        if (this.wTimers.lemon <= 0) {
-          this.wTimers.lemon = Math.max(0.22, 0.55 - this.weapons.lemon * 0.05);
-          this.castLemon();
-        }
-      }
-      if (this.weapons.balloon) {
-        this.wTimers.balloon -= dt;
-        if (this.wTimers.balloon <= 0) {
-          this.wTimers.balloon = Math.max(0.85, 1.9 - this.weapons.balloon * 0.15);
-          this.castBalloon();
-        }
-      }
-      if (this.weapons.note) {
-        this.wTimers.note -= dt;
-        if (this.wTimers.note <= 0) {
-          this.wTimers.note = Math.max(0.7, 1.5 - this.weapons.note * 0.12);
-          this.castNote();
-        }
-      }
-      if (this.weapons.prism) {
-        this.wTimers.prism -= dt;
-        if (this.wTimers.prism <= 0) {
-          this.wTimers.prism = Math.max(0.95, 2.1 - this.weapons.prism * 0.16);
-          this.castPrism();
-        }
-      }
-      if (this.weapons.fan) {
-        this.wTimers.fan -= dt;
-        if (this.wTimers.fan <= 0) {
-          this.wTimers.fan = Math.max(0.6, 1.35 - this.weapons.fan * 0.11);
-          this.castFan();
-        }
-      }
-      if (this.weapons.snowball) {
-        this.wTimers.snowball -= dt;
-        if (this.wTimers.snowball <= 0) {
-          this.wTimers.snowball = Math.max(0.45, 1.15 - this.weapons.snowball * 0.1);
-          this.castSnowball();
-        }
-      }
-      if (this.weapons.meteor) {
-        this.wTimers.meteor -= dt;
-        if (this.wTimers.meteor <= 0) {
-          this.wTimers.meteor = Math.max(0.85, 1.85 - this.weapons.meteor * 0.15);
-          this.castMeteor();
-        }
-      }
-      if (this.weapons.thunder) {
-        this.wTimers.thunder -= dt;
-        if (this.wTimers.thunder <= 0) {
-          this.wTimers.thunder = Math.max(0.7, 1.65 - this.weapons.thunder * 0.13);
-          this.castThunder();
+      for (let i = 0; i < WEAPON_FIRE.length; i++) {
+        const cfg = WEAPON_FIRE[i];
+        const lv = this.weapons[cfg.id];
+        if (!lv) continue;
+        this.wTimers[cfg.id] = (this.wTimers[cfg.id] || 0) - dt;
+        if (this.wTimers[cfg.id] > 0) continue;
+        this.wTimers[cfg.id] = Math.max(cfg.min, cfg.base - lv * cfg.step);
+        this.castWeapon(cfg.id);
+        // 아르카나 '메아리 팔레트': 25% 확률로 한 번 더
+        if (this.hasArcana('echo') && Math.random() < 0.25) {
+          this.time.delayedCall(110, () => this.scene.isActive() && this.castWeapon(cfg.id));
         }
       }
     }
 
+    castWeapon(id) {
+      switch (id) {
+        case 'hammer': this.castHammer(); break;
+        case 'bubble': this.castBubble(); break;
+        case 'duck': this.castDuck(); break;
+        case 'popcorn': this.castPopcorn(); break;
+        case 'lemon': this.castLemon(); break;
+        case 'balloon': this.castBalloon(); break;
+        case 'note': this.castNote(); break;
+        case 'prism': this.castPrism(); break;
+        case 'fan': this.castFan(); break;
+        case 'snowball': this.castSnowball(); break;
+        case 'meteor': this.castMeteor(); break;
+        case 'thunder': this.castThunder(); break;
+        default: break;
+      }
+    }
     spawnChest(x, y) {
       const cx = Phaser.Math.Clamp(x, 60, WORLD - 60);
       const cy = Phaser.Math.Clamp(y, 60, WORLD - 60);
@@ -1362,7 +1716,7 @@
         this.tryEvolveWeapon(evoId);
         const w = WEAPONS[evoId];
         const p = PASSIVES[w.pair];
-        picks.push(`🌟 <b>[초월 진화!]</b> ${w.icon}+${p.icon} → <b>${w.evoName}</b>!`);
+        picks.push(`🌟 <b>[${I18N.isEn ? 'EVOLUTION!' : '초월 진화!'}]</b> ${w.icon}+${p.icon} → <b>${L(w, 'evoName')}</b>!`);
       } else {
         const upgradeableW = Object.keys(this.weapons).filter((k) => this.weapons[k] < 5);
         const upgradeableP = Object.keys(this.passives).filter((k) => this.passives[k] < 5);
@@ -1372,15 +1726,15 @@
             const wId = upgradeableW[Math.floor(Math.random() * upgradeableW.length)];
             this.addWeapon(wId);
             const w = WEAPONS[wId];
-            picks.push(`${w.icon} <b>${w.name}</b> Lv.${this.weapons[wId]} 강화!`);
+            picks.push(`${w.icon} <b>${L(w)}</b> Lv.${this.weapons[wId]} ${I18N.isEn ? 'upgraded!' : '강화!'}`);
           } else if (upgradeableP.length > 0) {
             const pId = upgradeableP[Math.floor(Math.random() * upgradeableP.length)];
             this.addPassive(pId);
             const p = PASSIVES[pId];
-            picks.push(`${p.icon} <b>${p.name}</b> Lv.${this.passives[pId]} 강화!`);
+            picks.push(`${p.icon} <b>${L(p)}</b> Lv.${this.passives[pId]} ${I18N.isEn ? 'upgraded!' : '강화!'}`);
           }
         }
-        if (picks.length === 0) picks.push('🪙 모든 장비가 최대 레벨이에요! 보너스 보석 지급!');
+        if (picks.length === 0) picks.push(t('bt.allMax'));
       }
       const bonusGems = this.save.vipActive ? 40 : 20;
       this.runGems += bonusGems;
@@ -1389,7 +1743,7 @@
 
       $('chest-rewards').innerHTML = `
         ${picks.map((p) => `<div class="card-box" style="margin:0;padding:8px;">${p}</div>`).join('')}
-        <div class="card-box" style="margin:0;padding:8px;">🪙 +150 코인 & 💎 +${bonusGems} 보석!</div>
+        <div class="card-box" style="margin:0;padding:8px;">${t('bt.chestCoins', { g: bonusGems })}</div>
       `;
       $('chest-modal').classList.remove('hidden');
       $('btn-chest-ok').onclick = () => {
@@ -1652,9 +2006,11 @@
         enemy.frozenUntil = this.time.now + 550;
         this.stampSplash(enemy.x, enemy.y, 70, 0x00b4ff);
         this.damageEnemy(enemy, proj.dmg, proj.x, proj.y, 40);
+        this.trySplit(proj);
         proj.destroy();
       } else if (proj.kind === 'pop') {
         this.damageEnemy(enemy, proj.dmg, proj.x, proj.y, 30);
+        this.trySplit(proj);
         proj.destroy();
       } else if (proj.kind === 'duck') {
         if (!proj.lastHit || this.time.now - proj.lastHit > 250) {
@@ -1664,61 +2020,132 @@
       }
     }
 
+    // 아르카나 '분열 투사체': 명중 시 35% 확률로 두 갈래 분열
+    trySplit(proj) {
+      if (!this.hasArcana('split') || proj.noSplit || Math.random() >= 0.35) return;
+      const v = proj.body ? proj.body.velocity : null;
+      const ang = v ? Math.atan2(v.y, v.x) : Math.random() * Math.PI * 2;
+      for (let i = 0; i < 2; i++) {
+        const a = ang + (i === 0 ? 0.6 : -0.6);
+        const p = this.projectiles.create(proj.x, proj.y, 'popcorn_tex').setTint(0x38bdf8).setScale(0.8).setDepth(11);
+        p.kind = 'pop';
+        p.noSplit = true;
+        p.dmg = proj.dmg * 0.55;
+        p.setVelocity(Math.cos(a) * 300, Math.sin(a) * 300);
+        this.time.delayedCall(600, () => p.active && p.destroy());
+      }
+    }
+
     damageEnemy(e, dmg, srcX, srcY, knock = 0) {
       if (!e.active) return;
-      const val = Math.round(dmg);
+      const crit = Math.random() < (this.critChance || 0.12);
+      const val = Math.max(1, Math.round(dmg * (crit ? (this.critMult || 1.85) : 1)));
       e.hp -= val;
       e.setTintFill(0xffffff);
       this.time.delayedCall(80, () => e.active && e.clearTint());
 
+      if (crit) {
+        this.showFloatText(e.x, e.y - 28, `${t('bt.crit')} ${val}!`, '#ff7a00', 21);
+        this.hitFlash(e.x, e.y, 54, 0xffd400);
+        if (!this.lastShake || this.time.now - this.lastShake > 90) {
+          this.lastShake = this.time.now;
+          this.cameras.main.shake(90, 0.0045);
+        }
+      } else {
+        const isBig = val >= 45;
+        this.showFloatText(e.x, e.y - 20, isBig ? `${val}!` : `${val}`, isBig ? '#ff2a78' : '#1e1b4b', isBig ? 18 : 14);
+      }
+
       if (knock > 0) {
         const ang = Math.atan2(e.y - srcY, e.x - srcX);
-        e.x += Math.cos(ang) * (knock * 0.18);
-        e.y += Math.sin(ang) * (knock * 0.18);
+        e.x += Math.cos(ang) * (knock * 0.42);
+        e.y += Math.sin(ang) * (knock * 0.42);
+        this.tweens.add({ targets: e, scaleX: e.scaleX * 1.1, scaleY: e.scaleY * 0.9, yoyo: true, duration: 70 });
       }
-      const isBig = val >= 45;
-      this.showFloatText(e.x, e.y - 20, isBig ? `${val}!` : `${val}`, isBig ? '#ff2a78' : '#1e1b4b', isBig ? 18 : 14);
 
-      if (e.hp <= 0) {
-        this.kills++;
-        this.save.totalKills = (this.save.totalKills || 0) + 1;
-        const col = PALETTE[Math.floor(Math.random() * PALETTE.length)];
-        this.stampSplash(e.x, e.y, e.isBoss ? 240 : 92, col);
-        for (let k = 0; k < 5; k++) {
-          const ang = Math.random() * Math.PI * 2;
-          const sp = this.add.circle(e.x, e.y, 4 + Math.random() * 4, col).setDepth(14);
-          this.tweens.add({
-            targets: sp,
-            x: e.x + Math.cos(ang) * (24 + Math.random() * 28),
-            y: e.y + Math.sin(ang) * (24 + Math.random() * 28),
-            alpha: 0,
-            scale: 0.3,
-            duration: 280,
-            onComplete: () => sp.destroy(),
-          });
-        }
-        this.dropGem(e.x, e.y, e.isBoss ? 'dia' : (Math.random() < 0.08 ? 'dia' : 'xp'));
-
-        if (e.isBoss) {
-          this.boss = null;
-          this.save.totalBossKills = (this.save.totalBossKills || 0) + 1;
-          if (!this.save.discoveredMobs.includes('mob_boss')) this.save.discoveredMobs.push('mob_boss');
-          if (this.save.totalBossKills >= 3 && !this.save.secretsUnlocked.includes('sec_boss3')) {
-            this.save.secretsUnlocked.push('sec_boss3');
-            this.save.gems += 300;
-            this.showFloatText(e.x, e.y - 68, '🔮 비밀 해금: 대왕 사냥꾼! 💎+300', '#9333ea', 18);
-          }
-          $('hud-boss-bar').classList.add('hidden');
-          const bossGems = this.save.vipActive ? 40 : 20;
-          this.runGems += bossGems;
-          this.spawnChest(e.x, e.y);
-          this.showFloatText(e.x, e.y - 40, `💎 +${bossGems} & 🎁 보물상자!!`, '#ff2a78', 22);
-          SFX.playFever();
-        }
-        e.destroy();
-      }
+      if (e.hp <= 0) this.killEnemy(e, srcX, srcY);
     }
 
+    killEnemy(e, srcX, srcY) {
+      const isBoss = !!e.isBoss;
+      const isElite = !!e.isElite;
+      this.kills++;
+      this.save.totalKills = (this.save.totalKills || 0) + 1;
+      const col = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+      this.stampSplash(e.x, e.y, isBoss ? 260 : isElite ? 150 : 92, col);
+      this.hitFlash(e.x, e.y, isBoss ? 130 : isElite ? 80 : 56, col);
+
+      const cnt = isBoss ? 16 : isElite ? 10 : 6;
+      for (let k = 0; k < cnt; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const sp = this.add.circle(e.x, e.y, 4 + Math.random() * 5, col).setDepth(14);
+        this.tweens.add({
+          targets: sp,
+          x: e.x + Math.cos(ang) * (26 + Math.random() * 42),
+          y: e.y + Math.sin(ang) * (26 + Math.random() * 42),
+          alpha: 0,
+          scale: 0.25,
+          duration: 300,
+          onComplete: () => sp.destroy(),
+        });
+      }
+
+      // 아르카나 '물감 대폭발': 처치 시 45% 확률로 주변 폭발
+      if (this.hasArcana('burst') && Math.random() < 0.45) {
+        this.paintAt(e.x, e.y, 74);
+        const burst = this.add.circle(e.x, e.y, 22, col, 0.55).setDepth(14);
+        this.tweens.add({ targets: burst, scale: 6, alpha: 0, duration: 260, onComplete: () => burst.destroy() });
+        this.enemies.getChildren().slice().forEach((o) => {
+          if (o.active && o !== e && Phaser.Math.Distance.Between(e.x, e.y, o.x, o.y) < 120) {
+            this.damageEnemy(o, (16 + this.lv * 2.4) * this.atkMult, e.x, e.y, 40);
+          }
+        });
+      }
+
+      this.dropGem(e.x, e.y, (isBoss || isElite) ? 'dia' : (Math.random() < 0.08 ? 'dia' : 'xp'));
+
+      if (e.aura) { e.aura.destroy(); e.aura = null; }
+      if (isElite) {
+        const eliteGems = Math.round(4 * this.hyperReward);
+        this.runGems += eliteGems;
+        this.showFloatText(e.x, e.y - 34, `👑 💎 +${eliteGems}`, '#a855f7', 16);
+        SFX.playBoom();
+        this.cameras.main.shake(180, 0.007);
+      }
+
+      if (isBoss) {
+        this.bossKillsThisRun = (this.bossKillsThisRun || 0) + 1;
+        this.boss = null;
+        this.save.totalBossKills = (this.save.totalBossKills || 0) + 1;
+        if (!this.save.discoveredMobs.includes('mob_boss')) this.save.discoveredMobs.push('mob_boss');
+        if (this.save.totalBossKills >= 3 && !this.save.secretsUnlocked.includes('sec_boss3')) {
+          this.save.secretsUnlocked.push('sec_boss3');
+          this.save.gems += 300;
+          this.showFloatText(e.x, e.y - 68, t('bt.secret'), '#9333ea', 18);
+        }
+        $('hud-boss-bar').classList.add('hidden');
+        const bossGems = Math.round((this.save.vipActive ? 40 : 20) * this.hyperReward);
+        this.runGems += bossGems;
+        this.spawnChest(e.x, e.y);
+        this.showFloatText(e.x, e.y - 40, t('bt.bossKill', { g: bossGems }), '#ff2a78', 22);
+        SFX.playFever();
+        this.cameras.main.shake(430, 0.016);
+        this.cameras.main.flash(340, 255, 240, 160);
+
+        // 첫 보스 격파 후 아르카나 한 장 더 (다른 모달이 닫힌 뒤 표시)
+        if (this.bossKillsThisRun === 1 && !this.secondArcanaOffered) {
+          this.secondArcanaOffered = true;
+          this.pendingSecondArcana = true;
+        }
+      }
+      e.destroy();
+    }
+
+
+    drawHpBar() {
+      if (!this.hpFill) return;
+      this.hpFill.setSize(Math.max(0, (this.hp / this.maxHp) * 50), 5);
+    }
     dropGem(x, y, type) {
       const g = this.gems.create(x, y, type === 'dia' ? 'gem_dia' : 'gem_xp').setDepth(6);
       g.gemType = type;
@@ -1726,12 +2153,13 @@
 
     onCollectGem(player, g) {
       if (!g.active || this.paused) return;
+      const type = g.gemType;
       g.destroy();
       SFX.playGem();
-      if (g.gemType === 'dia') {
-        this.runGems += 2;
+      if (type === 'dia') {
+        this.runGems += Math.max(1, Math.round(2 * this.hyperReward));
       } else {
-        this.xp += 3;
+        this.xp += (this.xpPerGem || 3);
         if (this.xp >= this.nextXp) {
           this.xp -= this.nextXp;
           this.lv++;
@@ -1742,33 +2170,55 @@
     }
 
     onPlayerHit(player, enemy) {
+      if (!enemy.active || this.paused) return;
+      const base = enemy.isBoss ? 18 : enemy.isElite ? 13 : 9;
+      this.takeDamage(Math.max(1, Math.round(base * (this.defMult || 1))));
+    }
+
+    takeDamage(amount) {
+      if (this.paused) return;
       if (this.feverTimer > 0) return; // 피버 중 무적!
-      if (!this.lastHurt || this.time.now - this.lastHurt > 450) {
-        this.lastHurt = this.time.now;
-        this.noHitTime = 0;
-        this.hp -= Math.round((enemy.isBoss ? 18 : 9) * (this.defMult || 1));
-        SFX.playHit();
-        this.cameras.main.shake(120, 0.008);
-        this.player.setTint(0xff4d8d);
-        this.time.delayedCall(150, () => this.player.active && this.player.clearTint());
-        if (this.hp <= 0) {
-          if (this.freeRevives > 0) {
-            this.freeRevives--;
-            this.hp = this.maxHp;
-            this.triggerFever();
-            this.showFloatText(this.player.x, this.player.y - 36, '✨ 부활의 붓 발동!', '#ffd400', 18);
-            return;
+      if (this.lastHurt && this.time.now - this.lastHurt <= 450) return;
+      this.lastHurt = this.time.now;
+      this.noHitTime = 0;
+      this.hp -= amount;
+      SFX.playHit();
+      this.cameras.main.shake(130, 0.009);
+      this.hitFlash(this.player.x, this.player.y, 62, 0xff4d8d);
+      this.player.setTint(0xff4d8d);
+      this.time.delayedCall(150, () => this.player.active && this.player.clearTint());
+
+      // 아르카나 '물감 가시': 피격 반격
+      if (this.hasArcana('thorn')) {
+        this.paintAt(this.player.x, this.player.y, 74);
+        const ring = this.add.circle(this.player.x, this.player.y, 32, 0x10d998, 0.45).setDepth(15);
+        this.tweens.add({ targets: ring, scale: 5, alpha: 0, duration: 280, onComplete: () => ring.destroy() });
+        this.enemies.getChildren().slice().forEach((o) => {
+          if (o.active && Phaser.Math.Distance.Between(this.player.x, this.player.y, o.x, o.y) < 150) {
+            this.damageEnemy(o, (20 + this.lv * 3) * this.atkMult, this.player.x, this.player.y, 90);
           }
-          this.hp = 0;
-          this.triggerGameOver();
+        });
+      }
+
+      if (this.hp <= 0) {
+        if (this.freeRevives > 0) {
+          this.freeRevives--;
+          this.hp = this.maxHp;
+          this.drawHpBar();
+          this.triggerFever();
+          this.showFloatText(this.player.x, this.player.y - 36, t('bt.revive'), '#ffd400', 18);
+          return;
         }
+        this.hp = 0;
+        this.drawHpBar();
+        this.triggerGameOver();
       }
     }
 
     showFloatText(x, y, msg, color = '#1e1b4b', size = 15) {
       if (!this._floatPool) {
         this._floatPool = [];
-        for (let i = 0; i < 18; i++) {
+        for (let i = 0; i < 28; i++) {
           const obj = this.add.text(-999, -999, '', {
             fontFamily: 'Jua',
             fontSize: '16px',
@@ -1792,82 +2242,89 @@
     }
 
     openLevelUp() {
+      // 모든 슬롯 만렙 → 리미트 브레이크 자동 적용 (전투를 끊지 않음)
+      if (this.isMaxedBuild()) {
+        this.applyLimitBreak();
+        return;
+      }
       this.paused = true;
       this.physics.pause();
       SFX.playLevelUp();
-
-      const candidates = [];
-      // 1) 진화 가능 무기
-      this.getEvolvableWeapons().forEach((wId) => {
-        candidates.push({ kind: 'evolve', id: wId });
-      });
-      // 2) 액티브 무기 후보 (6칸 미만이면 신규 허용, 6칸이면 보유만)
-      const wKeys = Object.keys(this.weapons).length < 6 ? Object.keys(WEAPONS) : Object.keys(this.weapons);
-      wKeys.forEach((wId) => {
-        if ((this.weapons[wId] || 0) < 5) candidates.push({ kind: 'weapon', id: wId });
-      });
-      // 3) 패시브 후보 (6칸 미만이면 신규 허용, 6칸이면 보유만)
-      const pKeys = Object.keys(this.passives).length < 6 ? Object.keys(PASSIVES) : Object.keys(this.passives);
-      pKeys.forEach((pId) => {
-        if ((this.passives[pId] || 0) < 5) candidates.push({ kind: 'passive', id: pId });
-      });
-
-      const pool = Phaser.Utils.Array.Shuffle(candidates).slice(0, 3);
       const box = $('levelup-choices');
-      if (pool.length === 0) {
-        box.innerHTML = `<button class="choice-card" data-kind="heal" data-id="heal"><div class="choice-ico">💖</div><div class="choice-info"><h3>달콤한 풀회복</h3><p>체력 전부 회복 + 💎 +15 보너스!</p></div><span class="choice-tag">BONUS</span></button>`;
-      } else {
-        box.innerHTML = pool.map((c) => {
-          if (c.kind === 'evolve') {
-            const w = WEAPONS[c.id];
-            const p = PASSIVES[w.pair];
+      {
+        const candidates = [];
+        // 1) 진화 가능 무기
+        this.getEvolvableWeapons().forEach((wId) => {
+          candidates.push({ kind: 'evolve', id: wId });
+        });
+        // 2) 액티브 무기 후보 (6칸 미만이면 신규 허용, 6칸이면 보유만)
+        const wKeys = Object.keys(this.weapons).length < 6 ? Object.keys(WEAPONS) : Object.keys(this.weapons);
+        wKeys.forEach((wId) => {
+          if ((this.weapons[wId] || 0) < 5) candidates.push({ kind: 'weapon', id: wId });
+        });
+        // 3) 패시브 후보 (6칸 미만이면 신규 허용, 6칸이면 보유만)
+        const pKeys = Object.keys(this.passives).length < 6 ? Object.keys(PASSIVES) : Object.keys(this.passives);
+        pKeys.forEach((pId) => {
+          if ((this.passives[pId] || 0) < 5) candidates.push({ kind: 'passive', id: pId });
+        });
+        const pool = Phaser.Utils.Array.Shuffle(candidates).slice(0, 3);
+        if (pool.length === 0) {
+          box.innerHTML = `<button class="choice-card" data-kind="heal" data-id="heal"><div class="choice-ico">💖</div><div class="choice-info"><h3>${t('levelup.healTitle')}</h3><p>${t('levelup.healDesc')}</p></div><span class="choice-tag">${t('levelup.tagBonus')}</span></button>`;
+        } else {
+          box.innerHTML = pool.map((c) => {
+            if (c.kind === 'evolve') {
+              const w = WEAPONS[c.id];
+              const p = PASSIVES[w.pair];
+              return `
+                <button class="choice-card" data-kind="evolve" data-id="${c.id}" style="border-color:#ffd400;background:linear-gradient(90deg,#fef9c3,#fffbeb);">
+                  <div class="choice-ico">${w.icon}</div>
+                  <div class="choice-info">
+                    <h3>🌟 ${L(w, 'evoName')}</h3>
+                    <p>${L(w)} Lv.5 + ${p.icon} ${L(p)}</p>
+                    <span class="choice-pair-badge ready">${t('levelup.evolveReady')}</span>
+                  </div>
+                  <span class="choice-tag" style="background:#ffd400;color:#1e1b4b;">${t('levelup.evolveTag')}</span>
+                </button>
+              `;
+            }
+            if (c.kind === 'weapon') {
+              const w = WEAPONS[c.id];
+              const cur = this.weapons[c.id] || 0;
+              const pair = PASSIVES[w.pair];
+              const hasPair = (this.passives[w.pair] || 0) > 0;
+              return `
+                <button class="choice-card" data-kind="weapon" data-id="${c.id}">
+                  <div class="choice-ico">${w.icon}</div>
+                  <div class="choice-info">
+                    <h3>${L(w)}</h3>
+                    <p>${L(w, 'desc')}</p>
+                    <span class="choice-pair-badge ${hasPair ? 'ready' : ''}">${t('levelup.pairWith', { icon: pair.icon, name: L(pair) })}${hasPair ? t('levelup.pairOwned') : ''}</span>
+                  </div>
+                  <span class="choice-tag">${cur === 0 ? t('levelup.new') : t('levelup.lv', { lv: cur + 1 })}</span>
+                </button>
+              `;
+            }
+            const p = PASSIVES[c.id];
+            const cur = this.passives[c.id] || 0;
+            const matchingOwned = Object.keys(this.weapons)
+              .filter((wId) => WEAPONS[wId].pair === c.id)
+              .map((wId) => `${WEAPONS[wId].icon}${L(WEAPONS[wId])}`);
+            const pairHint = matchingOwned.length > 0
+              ? `<span class="choice-pair-badge ready">${t('levelup.passiveMat', { list: matchingOwned.join(', ') })}</span>`
+              : `<span class="choice-pair-badge">${t('levelup.passiveItem')}</span>`;
             return `
-              <button class="choice-card" data-kind="evolve" data-id="${c.id}" style="border-color:#ffd400;background:linear-gradient(90deg,#fef9c3,#fffbeb);">
-                <div class="choice-ico">${w.icon}</div>
+              <button class="choice-card" data-kind="passive" data-id="${c.id}">
+                <div class="choice-ico">${p.icon}</div>
                 <div class="choice-info">
-                  <h3>🌟 ${w.evoName}</h3>
-                  <p>${w.name} Lv.5 + ${p.icon} ${p.name} 조합 초월!</p>
-                  <span class="choice-pair-badge ready">✨ 조합 진화 발동!</span>
+                  <h3>${L(p)}</h3>
+                  <p>${L(p, 'desc')}</p>
+                  ${pairHint}
                 </div>
-                <span class="choice-tag" style="background:#ffd400;color:#1e1b4b;">초월!</span>
+                <span class="choice-tag" style="background:#38bdf8;">${cur === 0 ? t('levelup.new') : t('levelup.lv', { lv: cur + 1 })}</span>
               </button>
             `;
-          }
-          if (c.kind === 'weapon') {
-            const w = WEAPONS[c.id];
-            const cur = this.weapons[c.id] || 0;
-            const pair = PASSIVES[w.pair];
-            const hasPair = (this.passives[w.pair] || 0) > 0;
-            return `
-              <button class="choice-card" data-kind="weapon" data-id="${c.id}">
-                <div class="choice-ico">${w.icon}</div>
-                <div class="choice-info">
-                  <h3>${w.name}</h3>
-                  <p>${w.desc}</p>
-                  <span class="choice-pair-badge ${hasPair ? 'ready' : ''}">🔗 진화 짝꿍: ${pair.icon} ${pair.name} ${hasPair ? '(보유중 ✓)' : ''}</span>
-                </div>
-                <span class="choice-tag">${cur === 0 ? 'NEW!' : `Lv.${cur + 1}`}</span>
-              </button>
-            `;
-          }
-          const p = PASSIVES[c.id];
-          const cur = this.passives[c.id] || 0;
-          const matchingOwned = Object.keys(this.weapons).filter((wId) => WEAPONS[wId].pair === c.id).map((wId) => `${WEAPONS[wId].icon}${WEAPONS[wId].name}`);
-          const pairHint = matchingOwned.length > 0
-            ? `<span class="choice-pair-badge ready">✨ 보유 무기 진화 재료 (${matchingOwned.join(', ')})</span>`
-            : `<span class="choice-pair-badge">패시브 · 진화 재료 아이템</span>`;
-          return `
-            <button class="choice-card" data-kind="passive" data-id="${c.id}">
-              <div class="choice-ico">${p.icon}</div>
-              <div class="choice-info">
-                <h3>${p.name}</h3>
-                <p>${p.desc}</p>
-                ${pairHint}
-              </div>
-              <span class="choice-tag" style="background:#38bdf8;">${cur === 0 ? 'NEW!' : `Lv.${cur + 1}`}</span>
-            </button>
-          `;
-        }).join('');
+          }).join('');
+        }
       }
 
       $('levelup-modal').classList.remove('hidden');
@@ -1877,7 +2334,8 @@
           if (kind === 'evolve') this.tryEvolveWeapon(id);
           else if (kind === 'weapon') this.addWeapon(id);
           else if (kind === 'passive') this.addPassive(id);
-          else { this.hp = this.maxHp; this.runGems += 15; }
+          else if (kind === 'limit') this.applyLimitBreak();
+          else { this.hp = this.maxHp; this.runGems += 15; this.drawHpBar(); }
           $('levelup-modal').classList.add('hidden');
           this.paused = false;
           this.physics.resume();
@@ -1921,36 +2379,38 @@
       checkStageAutoUnlock(save);
       persist();
 
+      const arcLine = this.arcanas.length
+        ? `<div style="grid-column:1 / -1;">${t('go.arcana', { list: this.arcanas.map((id) => { const a = getArcana(id); return a ? `${a.icon}${L(a)}` : id; }).join(' · ') })}</div>`
+        : '';
       $('go-summary').innerHTML = `
-        <div>⏱️ 생존: <b>${fmtTime(this.elapsed)}</b></div>
-        <div>🎨 색칠: <b>${paintPct}%</b></div>
-        <div>🫧 처치: <b>${this.kills}마리</b></div>
-        <div>🪙 획득: <b>+${earnedCoins}</b> (💎 +${this.runGems})</div>
+        <div>${t('go.time', { t: fmtTime(this.elapsed) })}</div>
+        <div>${t('go.paint', { p: paintPct })}</div>
+        <div>${t('go.kills', { k: this.kills })}</div>
+        <div>${t('go.reward', { c: earnedCoins, g: this.runGems })}</div>
+        ${this.hyper ? `<div style="grid-column:1 / -1;font-size:12px;color:#b45309;">${t('go.hyperBonus')}</div>` : ''}
+        ${arcLine}
       `;
       const offerWrap = $('go-offer-wrap');
       if (offerWrap) {
         if (save.noAdsBoost) {
-          offerWrap.innerHTML = `<div style="background:#dcfce7;border:2px solid #16a34a;border-radius:12px;padding:8px;font-size:12px;color:#15803d;margin-bottom:8px;">⚡ <b>광고제거 + 2배 부스트 적용 중!</b> 모든 보상 2배로 지급됨!</div>`;
+          offerWrap.innerHTML = `<div style="background:#dcfce7;border:2px solid #16a34a;border-radius:12px;padding:8px;font-size:12px;color:#15803d;margin-bottom:8px;">${t('go.passActive')}</div>`;
         } else {
+          const bonusLabel = I18N.isEn ? '🎁 Claim launch bonus coins' : '🎁 출시 기념 보너스 코인 받기';
           offerWrap.innerHTML = `
             <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
-              <button class="btn-cartoon btn-yellow" id="btn-go-ad2x" style="width:100%;font-size:13px;">📺 광고 보고 코인 2배 받기 (+${earnedCoins} 🪙)</button>
-              <button class="btn-cartoon btn-pink" id="btn-go-noads" style="width:100%;font-size:13px;">🚫 광고 평생 제거 + 영구 2배 부스트 (₩3,900)</button>
+              <button class="btn-cartoon btn-yellow" id="btn-go-ad2x" style="width:100%;font-size:13px;">${bonusLabel} (+${earnedCoins} 🪙)</button>
+              <button class="btn-cartoon btn-pink" id="btn-go-noads" style="width:100%;font-size:13px;">${t('go.offerNoAds')}</button>
             </div>
           `;
           $('btn-go-ad2x').onclick = () => {
             save.coins += earnedCoins;
             persist(); SFX.playFever();
             $('btn-go-ad2x').disabled = true;
-            $('btn-go-ad2x').textContent = `✓ 코인 2배 지급 완료! (+${earnedCoins} 🪙)`;
+            $('btn-go-ad2x').textContent = t('go.adDone', { c: earnedCoins });
           };
           $('btn-go-noads').onclick = () => {
-            save.noAdsBoost = true;
-            save.coins += earnedCoins;
-            save.gems += 300;
-            save.shopCount = (save.shopCount || 0) + 1;
-            persist(); SFX.playEvolve();
-            offerWrap.innerHTML = `<div style="background:#dcfce7;border:2px solid #16a34a;border-radius:12px;padding:8px;font-size:12px;color:#15803d;margin-bottom:8px;">🎉 <b>패스 활성화 완료!</b> 보상 2배 + 💎300 지급!</div>`;
+            $('gameover-modal').classList.add('hidden');
+            openDrawer('shop');
           };
         }
       }
@@ -1967,15 +2427,37 @@
       $('hud-gems').textContent = this.runGems;
       $('hud-fever-fill').style.width = `${Math.round(this.fever)}%`;
       $('hud-fever-text').textContent = this.feverTimer > 0
-        ? `🌈 레인보우 피버!! (${this.feverTimer.toFixed(1)}s)`
-        : `🌈 레인보우 피버 ${Math.round(this.fever)}%`;
+        ? t('hud.feverOn', { s: this.feverTimer.toFixed(1) })
+        : t('hud.fever', { p: Math.round(this.fever) });
+
+      const lb = this.limitBreak || 0;
+      const lbEl = $('hud-limit');
+      if (lbEl) {
+        lbEl.classList.toggle('hidden', lb <= 0);
+        lbEl.textContent = t('hud.limit', { n: lb });
+      }
+
+      const aEl = $('hud-arcanas');
+      if (aEl) {
+        const aSlots = [];
+        for (let i = 0; i < 3; i++) {
+          if (i < this.arcanas.length) {
+            const a = getArcana(this.arcanas[i]);
+            aSlots.push(`<div class="vs-slot arcana" title="${a ? L(a) : ''}">${a ? a.icon : '🎴'}</div>`);
+          } else {
+            aSlots.push(`<div class="vs-slot empty"></div>`);
+          }
+        }
+        aEl.innerHTML = aSlots.join('');
+      }
+
       const wEntries = Object.entries(this.weapons);
       const wSlots = [];
       for (let i = 0; i < 6; i++) {
         if (i < wEntries.length) {
           const [k, lv] = wEntries[i];
           const isEvo = !!this.evolved[k];
-          wSlots.push(`<div class="vs-slot ${isEvo ? 'evolved' : ''}" title="${isEvo ? WEAPONS[k].evoName : WEAPONS[k].name}">${WEAPONS[k].icon}<span class="vs-slot-lv">${isEvo ? '★' : `Lv.${lv}`}</span></div>`);
+          wSlots.push(`<div class="vs-slot ${isEvo ? 'evolved' : ''}" title="${isEvo ? L(WEAPONS[k], 'evoName') : L(WEAPONS[k])}">${WEAPONS[k].icon}<span class="vs-slot-lv">${isEvo ? '★' : `Lv.${lv}`}</span></div>`);
         } else {
           wSlots.push(`<div class="vs-slot empty"></div>`);
         }
@@ -1987,12 +2469,17 @@
       for (let i = 0; i < 6; i++) {
         if (i < pEntries.length) {
           const [k, lv] = pEntries[i];
-          pSlots.push(`<div class="vs-slot passive" title="${PASSIVES[k].name}">${PASSIVES[k].icon}<span class="vs-slot-lv">Lv.${lv}</span></div>`);
+          pSlots.push(`<div class="vs-slot passive" title="${L(PASSIVES[k])}">${PASSIVES[k].icon}<span class="vs-slot-lv">Lv.${lv}</span></div>`);
         } else {
           pSlots.push(`<div class="vs-slot empty"></div>`);
         }
       }
       $('hud-passives').innerHTML = pSlots.join('');
+
+      if (this.boss && this.boss.active) {
+        const bt = $('hud-boss-title');
+        if (bt) bt.textContent = t('hud.bossName');
+      }
     }
   }
 
@@ -2026,14 +2513,47 @@
 
   // ---------- 시작 & 부활/로비 복귀 ----------
   $('btn-play').onclick = () => {
-    fadeTransition(() => {
-      $('lobby-ui').classList.add('hidden');
-      $('hud-ui').classList.remove('hidden');
-      $('hud-boss-bar').classList.add('hidden');
-      const g = ensureGame();
-      g.scene.stop('BattleScene');
-      g.scene.start('BattleScene');
+    // 판 시작 전 아르카나 변주 카드 3지선다
+    const pool = Phaser.Utils.Array.Shuffle(ARCANA.slice()).slice(0, 3);
+    const box = $('arcana-choices');
+    $('arcana-ribbon').textContent = t('arcana.ribbon');
+    $('arcana-sub').textContent = t('arcana.sub');
+    $('btn-arcana-skip').textContent = t('arcana.skip');
+    box.innerHTML = pool.map((a) => `
+      <button class="arcana-card" data-id="${a.id}">
+        <div class="choice-ico">${a.icon}</div>
+        <div class="choice-info">
+          <h3>${L(a)}</h3>
+          <p>${L(a, 'desc')}</p>
+        </div>
+        <span class="choice-tag" style="background:#ffd400;">🎴</span>
+      </button>
+    `).join('');
+    $('arcana-modal').classList.remove('hidden');
+
+    const startBattle = () => {
+      $('arcana-modal').classList.add('hidden');
+      fadeTransition(() => {
+        $('lobby-ui').classList.add('hidden');
+        $('hud-ui').classList.remove('hidden');
+        $('hud-boss-bar').classList.add('hidden');
+        const g = ensureGame();
+        g.scene.stop('BattleScene');
+        g.scene.start('BattleScene');
+      });
+    };
+    box.querySelectorAll('.arcana-card').forEach((btn) => {
+      btn.onclick = () => {
+        runArcanas = [btn.dataset.id];
+        SFX.playEvolve();
+        startBattle();
+      };
     });
+    $('btn-arcana-skip').onclick = () => {
+      runArcanas = [];
+      SFX.playPop();
+      startBattle();
+    };
   };
 
   $('btn-pause').onclick = () => {
@@ -2046,11 +2566,11 @@
       const hasP = (activeScene.passives[w.pair] || 0) > 0;
       const isEvo = !!activeScene.evolved[wId];
       return `<div class="card-box" style="margin:0 0 6px;padding:7px 10px;font-size:12px;">
-        ${w.icon} <b>${isEvo ? w.evoName : w.name}</b> (Lv.${lv}) + ${p.icon} ${p.name} ${hasP ? '✅' : '⬜'}
-        → <b>${isEvo ? '🌟 초월 완료!' : w.evoName}</b>
+        ${w.icon} <b>${isEvo ? L(w, 'evoName') : L(w)}</b> (Lv.${lv}) + ${p.icon} ${L(p)} ${hasP ? '✅' : '⬜'}
+        → <b>${isEvo ? t('common.evoDone') : L(w, 'evoName')}</b>
       </div>`;
     }).join('');
-    $('pause-evo-guide').innerHTML = `<div style="font-size:12px;font-weight:700;margin-bottom:6px;color:#475569;">📖 내 무기 조합 진화표 (무기 Lv.5 + 짝꿍 패시브)</div>${ownedRows}`;
+    $('pause-evo-guide').innerHTML = `<div style="font-size:12px;font-weight:700;margin-bottom:6px;color:#475569;">${t('pause.guide')}</div>${ownedRows}`;
     $('pause-modal').classList.remove('hidden');
   };
   $('btn-resume').onclick = () => {
@@ -2082,7 +2602,7 @@
 
   $('btn-revive').onclick = () => {
     const save = getSave();
-    if (save.gems < 10) return alert('다이아가 부족해요!');
+    if (save.gems < 10) return alert(t('alert.reviveNeed'));
     save.gems -= 10;
     persist();
     $('gameover-modal').classList.add('hidden');
@@ -2106,4 +2626,5 @@
   };
 
   renderLobby();
+  applyStaticText();
 })();
