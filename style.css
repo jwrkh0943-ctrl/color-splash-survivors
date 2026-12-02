@@ -412,6 +412,53 @@ html, body {
   object-fit: contain;
   animation: heroBounce 2s ease-in-out infinite;
   filter: drop-shadow(0 10px 14px rgba(30,27,75,0.28));
+  image-rendering: auto;
+}
+
+/* v22: 캐릭터 선택 카드 썸네일 */
+.hero-card-cv {
+  width: 84px;
+  height: 84px;
+  display: block;
+  margin: 0 auto;
+  filter: drop-shadow(0 4px 6px rgba(30,27,75,0.22));
+}
+.hero-card-cv.locked { filter: grayscale(0.92) brightness(1.35) contrast(0.85); opacity: 0.55; }
+
+/* v22: 미니맵 HUD */
+.minimap {
+  position: absolute;
+  right: 10px;
+  top: 96px;
+  width: 92px;
+  height: 92px;
+  padding: 3px;
+  border-radius: 16px;
+  border: 2.5px solid var(--navy);
+  background: rgba(20, 16, 46, 0.78);
+  box-shadow: 0 3px 0 rgba(30,27,75,0.55), inset 0 0 12px rgba(120,160,255,0.25);
+  z-index: 3;
+  pointer-events: none;
+}
+.minimap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 12px;
+}
+.minimap .mm-compass {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Jua', sans-serif;
+  font-size: 9px;
+  line-height: 1;
+  color: #fff;
+  background: var(--navy);
+  border-radius: 6px;
+  padding: 1px 5px;
+  letter-spacing: 0.5px;
 }
 
 @keyframes heroBounce {
@@ -1128,7 +1175,7 @@ html, body {
 .fever-label { font-size: 8.5px; opacity: 0.9; }
 
 /* 보유 장비만 표시하는 컴팩트 칩 */
-.hud-equip { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 1px; }
+.hud-equip { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 1px; padding-right: 100px; }
 .equip-chip {
   position: relative;
   width: 26px; height: 26px;
@@ -1143,7 +1190,7 @@ html, body {
 .equip-chip.passive { border-color: rgba(147,197,253,0.75); background: rgba(30,27,75,0.5); }
 .equip-chip.evolved { border-color: #ffd400; background: rgba(180,83,9,0.62); }
 .ec-star { position: absolute; right: -3px; bottom: -5px; font-size: 8px; color: #ffd400; text-shadow: 0 1px 2px #000; }
-.boss-bar { margin-top: 5px; padding: 4px 9px; border-width: 2px; background: rgba(255,255,255,0.86); }
+.boss-bar { margin-top: 5px; padding: 4px 9px; border-width: 2px; background: rgba(255,255,255,0.86); margin-right: 100px; }
 .boss-title { font-size: 11px; margin-bottom: 3px; }
 .boss-hp-bg { height: 9px; border-width: 1.5px; }
 
@@ -1402,6 +1449,10 @@ html, body {
 .codex-heroes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .codex-hero { background: #f8fafc; border-radius: 12px; padding: 8px 4px; text-align: center; }
 .codex-hero img { width: 46px; height: 46px; object-fit: contain; }
+.codex-cv { width: 46px; height: 46px; display: block; margin: 0 auto; }
+.codex-cv.locked { opacity: 0.28; filter: grayscale(1) brightness(0.4); }
+.codex-mob-cv { width: 24px; height: 24px; display: inline-block; vertical-align: middle; }
+.codex-mob-cv.locked { opacity: 0.25; filter: grayscale(1) brightness(0.4); }
 .codex-hero div { font-size: 10.5px; color: #64748b; margin-top: 2px; }
 .codex-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; padding: 9px 2px; border-bottom: 1px solid #f1f5f9; color: #475569; }
 .codex-line b { font-weight: 400; color: var(--navy); display: flex; align-items: center; gap: 4px; }
@@ -1420,6 +1471,8 @@ html, body {
 .hero-preview-wrap { width: 196px; height: 196px; }
 #hero-preview-img { width: 184px; height: 184px; }
 .hero-platform { width: 156px; }
+.minimap { width: 84px; height: 84px; top: 92px; right: 8px; }
+.hud-equip { padding-right: 92px; }
 .lobby-stage { gap: 0; }
 .arcana-card { background: rgba(12, 10, 34, 0.5); border: 1.5px solid rgba(255,255,255,0.13); }
 .arcana-card .choice-info p { color: #d3d9f7; }
