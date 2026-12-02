@@ -9,6 +9,8 @@
   const WORLD = 1800;
   const CELL = 90; // 20 x 20 = 400 cells
   const GRID_N = WORLD / CELL;
+  const INVULN_MS = 450; // v21: 피격 후 무적 시간(깜빡임 피드백과 같은 값)
+  const BLINK_STEP_MS = 100; // 깜빡임 반주기(450ms 안에 2회 점멸)
 
   // 무기별 자동 발사 쿨타임 (base - lv*step, 최소 min)
   const WEAPON_FIRE = [
@@ -1011,6 +1013,8 @@
       this.nextEliteAt = 22;
       this.eliteCount = 0;
       this.bossPending = false;
+      this.bossWarnPos = null;
+      this.lastHurt = 0;
 
       // 고화질 심리스 스테이지 지형 타일 + 2.5D 월드 오브젝트 + 환경 파티클 + 실시간 페인트 RenderTexture
       this.physics.world.setBounds(0, 0, WORLD, WORLD);
@@ -1049,6 +1053,7 @@
 
       this.cameras.main.setBounds(0, 0, WORLD, WORLD);
       this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
+      this.createBossPointer();
 
       // 상태
       this.hp = 100 + (this.save.upgrades.hp || 0) * 15;
@@ -1444,12 +1449,95 @@
       }
     }
 
+    // v21: 화면 밖 보스 방향 안내 — 가장자리에 👑 배지 + 방향 화살표 + 거리(m)
+    createBossPointer() {
+      const c = this.add.container(-300, -300).setScrollFactor(0).setDepth(46).setVisible(false);
+      this.bossPCone = this.add.text(0, 0, '➤', {
+        fontFamily: 'Nunito, Jua', fontSize: '24px', color: '#ff2a78', stroke: '#ffffff', strokeThickness: 5,
+      }).setOrigin(0.5);
+      this.bossPBadge = this.add.circle(0, 0, 21, 0x2a1030, 0.92).setStrokeStyle(3.5, 0xff2a78);
+      this.bossPIco = this.add.text(0, -1, '👑', { fontFamily: 'Jua', fontSize: '21px' }).setOrigin(0.5);
+      this.bossPDist = this.add.text(0, 44, '', {
+        fontFamily: 'Jua', fontSize: '12px', color: '#ffffff', stroke: '#1e1b4b', strokeThickness: 4,
+      }).setOrigin(0.5);
+      c.add([this.bossPCone, this.bossPBadge, this.bossPIco, this.bossPDist]);
+      this.bossPointer = c;
+      this.bossPAlpha = 0;
+      this.bossPMode = '';
+      this._bossPDistTxt = null;
+    }
+
+    updateBossPointer(time, delta) {
+      const p = this.bossPointer;
+      if (!p) return;
+      const cam = this.cameras.main;
+      const v = cam.worldView;
+      // HUD(상단)·조이스틱(하단) 영역을 피하는 안전 사각형 (게임 좌표)
+      const SW = cam.width;
+      const SH = cam.height;
+      const left = 64, right = SW - 64, top = 126, bottom = SH - 104;
+      let target = null;
+      let mode = '';
+      if (this.boss && this.boss.active) {
+        target = this.boss;
+        mode = 'boss';
+      } else if (this.bossWarnPos) {
+        target = this.bossWarnPos;
+        mode = 'warn';
+      }
+      let show = false;
+      if (target) {
+        const dx = target.x - v.centerX;
+        const dy = target.y - v.centerY;
+        const sx = SW / 2 + dx;
+        const sy = SH / 2 + dy;
+        show = sx < left + 6 || sx > right - 6 || sy < top + 6 || sy > bottom - 6;
+        if (show) {
+          const ang = Math.atan2(dy, dx);
+          const cs = Math.cos(ang);
+          const sn = Math.sin(ang);
+          let tt = Infinity;
+          if (cs > 0.0001) tt = Math.min(tt, (right - SW / 2) / cs);
+          if (cs < -0.0001) tt = Math.min(tt, (left - SW / 2) / cs);
+          if (sn > 0.0001) tt = Math.min(tt, (bottom - SH / 2) / sn);
+          if (sn < -0.0001) tt = Math.min(tt, (top - SH / 2) / sn);
+          if (!isFinite(tt) || tt < 0) tt = 0;
+          p.setPosition(SW / 2 + cs * tt, SH / 2 + sn * tt);
+          this.bossPCone.setRotation(ang).setPosition(cs * 31, sn * 31);
+          const meters = Math.max(1, Math.round(Phaser.Math.Distance.Between(v.centerX, v.centerY, target.x, target.y) / 10));
+          if (this._bossPDistTxt !== meters) {
+            this._bossPDistTxt = meters;
+            this.bossPDist.setText(`${meters}m`);
+          }
+        }
+        if (mode !== this.bossPMode) {
+          this.bossPMode = mode;
+          const warn = mode === 'warn';
+          this.bossPIco.setText(warn ? '❗' : '👑');
+          this.bossPBadge.setStrokeStyle(3.5, warn ? 0xffd400 : 0xff2a78);
+          this.bossPCone.setColor(warn ? '#ffd400' : '#ff2a78');
+        }
+      }
+      // 화면 안으로 들어오면 부드럽게 사라진다 (프레임레이트와 무관한 시간 기반 페이드)
+      const k = Phaser.Math.Clamp(delta / 110, 0, 1);
+      this.bossPAlpha = Phaser.Math.Linear(this.bossPAlpha, show ? 1 : 0, k);
+      if (this.bossPAlpha < 0.02) {
+        this.bossPAlpha = 0;
+        p.setVisible(false);
+        this._bossPDistTxt = null;
+      } else {
+        p.setVisible(true).setAlpha(this.bossPAlpha);
+        p.setScale(1 + Math.sin(time * 0.009) * 0.07);
+      }
+    }
+
     // 보스 예고: 바닥 경고선 + 느낌표 → 1.4초 뒤 실제 등장
     warnBoss() {
       const ang = Math.random() * Math.PI * 2;
       const x = Phaser.Math.Clamp(this.player.x + Math.cos(ang) * 320, 80, WORLD - 80);
       const y = Phaser.Math.Clamp(this.player.y + Math.sin(ang) * 320, 80, WORLD - 80);
       this.bossPending = true;
+      this.bossWarnPos = { x, y };
       SFX.playBossWarn();
       showWaveWarn(t('bt.warning'));
       this.cameras.main.shake(240, 0.006);
@@ -1465,8 +1553,9 @@
       this.time.delayedCall(1400, () => {
         ring.destroy();
         mark.destroy();
-        if (!this.scene.isActive()) { this.bossPending = false; return; }
+        if (!this.scene.isActive()) { this.bossPending = false; this.bossWarnPos = null; return; }
         this.bossPending = false;
+        this.bossWarnPos = null;
         this.spawnBoss(x, y);
       });
     }
@@ -1783,6 +1872,7 @@
       const dt = delta / 1000;
       this.elapsed += dt;
       this.noHitTime += dt;
+      this.updateHurtBlink(); // v21: 매 프레임 무적 점멸 상태 갱신
 
       if (this.feverTimer > 0) {
         this.feverTimer -= dt;
@@ -1875,6 +1965,7 @@
       if (this.boss && this.boss.active) {
         $('hud-boss-fill').style.width = `${Math.max(0, (this.boss.hp / this.boss.maxHp) * 100)}%`;
       }
+      this.updateBossPointer(time, delta);
 
       if (Math.floor(time / 120) !== Math.floor((time - delta) / 120)) {
         this.updateHUD();
@@ -2422,10 +2513,22 @@
       this.takeDamage(Math.max(1, Math.round(base * (this.defMult || 1))));
     }
 
+    // v21: 450ms 무적 동안 명확한 깜빡임(점멸) 피드백 — 무적 판정과 같은 시계를 써서 정확하다
+    updateHurtBlink() {
+      const p = this.player;
+      if (!p || !p.active) return;
+      const since = this.time.now - (this.lastHurt || 0);
+      if (this.lastHurt && since >= 0 && since < INVULN_MS) {
+        p.setAlpha(Math.floor(since / BLINK_STEP_MS) % 2 === 0 ? 1 : 0.22);
+      } else if (p.alpha !== 1) {
+        p.setAlpha(1);
+      }
+    }
+
     takeDamage(amount) {
       if (this.paused) return;
       if (this.feverTimer > 0) return; // 피버 중 무적!
-      if (this.lastHurt && this.time.now - this.lastHurt <= 450) return;
+      if (this.lastHurt && this.time.now - this.lastHurt <= INVULN_MS) return;
       this.lastHurt = this.time.now;
       this.noHitTime = 0;
       this.hp -= amount;
@@ -2434,6 +2537,7 @@
       this.hitFlash(this.player.x, this.player.y, 62, 0xff4d8d);
       this.player.setTint(0xff4d8d);
       this.time.delayedCall(150, () => this.player.active && this.player.clearTint());
+      this.updateHurtBlink();
 
       // 아르카나 '물감 가시': 피격 반격
       if (this.hasArcana('thorn')) {
@@ -2545,7 +2649,8 @@
                   <div class="choice-ico">${w.icon}</div>
                   <div class="choice-info">
                     <h3>${L(w)}</h3>
-                    <p>${pair.icon} ${L(pair)}${hasPair ? ' ✓' : ''}</p>
+                    <p class="choice-desc">${L(w, 'desc')}</p>
+                    <span class="choice-pair-badge${hasPair ? ' ready' : ''}">${t('levelup.pairBadge', { icon: pair.icon, name: L(pair) })}${hasPair ? ' ✓' : ''}</span>
                   </div>
                   <span class="choice-tag">${cur === 0 ? t('levelup.new') : t('levelup.lv', { lv: cur + 1 })}</span>
                 </button>
@@ -2564,7 +2669,7 @@
                 <div class="choice-ico">${p.icon}</div>
                 <div class="choice-info">
                   <h3>${L(p)}</h3>
-                  <p>${L(p, 'desc')}</p>
+                  <p class="choice-desc">${L(p, 'desc')}</p>
                   ${pairHint}
                 </div>
                 <span class="choice-tag" style="background:#38bdf8;">${cur === 0 ? t('levelup.new') : t('levelup.lv', { lv: cur + 1 })}</span>
@@ -2606,6 +2711,9 @@
       this.paused = true;
       this.physics.pause();
       SFX.stopBGM();
+      // v21: 피격 점멸·보스 화살표 정리
+      if (this.player && this.player.active) this.player.setAlpha(1);
+      if (this.bossPointer) this.bossPointer.setVisible(false);
       // 마지막 프레임에 목표를 채우고 쓰러진 경우에도 일일 도전 보상을 놓치지 않게
       this.checkDailyClear();
 
