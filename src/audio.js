@@ -1,7 +1,10 @@
 // 스테이지별 고음질 CC0 BGM + Web Audio 효과음 엔진
 window.SoundFX = (() => {
   let ctx = null;
-  let muted = false;
+  const MUTE_KEY = 'color_splash_mute';
+  let muted = (() => {
+    try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { return false; }
+  })();
   let bgm = null;
   let currentTrack = null;
   let feverMode = false;
@@ -79,6 +82,7 @@ window.SoundFX = (() => {
   return {
     toggleMute: () => {
       muted = !muted;
+      try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (e) { /* ignore */ }
       if (bgm) bgm.muted = muted;
       return muted;
     },

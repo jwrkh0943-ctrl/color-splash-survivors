@@ -35,6 +35,7 @@
   let shopTab = 'gems';
   let recordTab = 'quest';
   let runDaily = false; // v19: 일일 도전 전투 여부
+  let goBackToGameover = false; // 결과 화면 → 상점 → 닫으면 결과 화면으로 복귀
 
   // 하단 토스트 안내
   function showToast(msg) {
@@ -932,7 +933,13 @@
       openDrawer(b.dataset.tab);
     };
   });
-  $('btn-close-drawer').onclick = () => $('drawer-modal').classList.add('hidden');
+  $('btn-close-drawer').onclick = () => {
+    $('drawer-modal').classList.add('hidden');
+    if (goBackToGameover) {
+      goBackToGameover = false;
+      $('gameover-modal').classList.remove('hidden');
+    }
+  };
 
   // ---------- Phaser 3 프리로드 씬 + 전투 씬 ----------
   class BootScene extends Phaser.Scene {
@@ -2149,7 +2156,7 @@
       const hy = this.player.y - 10;
 
       const ring = this.add.circle(hx, hy, 18, 0xffd400, 0.45).setStrokeStyle(4, 0x1e1b4b).setDepth(14);
-      const txt = this.add.text(hx, hy - 18, '🔨 뿅!', { fontFamily: 'Jua', fontSize: '22px', color: '#ff2a78', stroke: '#fff', strokeThickness: 4 }).setOrigin(0.5).setDepth(15);
+      const txt = this.add.text(hx, hy - 18, `🔨 ${t('bt.bonk')}`, { fontFamily: 'Jua', fontSize: '22px', color: '#ff2a78', stroke: '#fff', strokeThickness: 4 }).setOrigin(0.5).setDepth(15);
       this.tweens.add({ targets: ring, radius: rad, alpha: 0, duration: 280, onComplete: () => ring.destroy() });
       this.tweens.add({ targets: txt, y: hy - 54, alpha: 0, duration: 420, onComplete: () => txt.destroy() });
 
@@ -2216,7 +2223,7 @@
           corn.destroy();
           SFX.playBoom();
           this.stampSplash(tx, ty, 130, 0xffd400);
-          this.showFloatText(tx, ty - 16, '🍿 펑!', '#ff7a00', 18);
+          this.showFloatText(tx, ty - 16, `🍿 ${t('bt.pop')}`, '#ff7a00', 18);
           this.enemies.getChildren().forEach((e) => {
             if (Phaser.Math.Distance.Between(tx, ty, e.x, e.y) < 95) {
               this.damageEnemy(e, (28 + this.weapons.popcorn * 10) * this.atkMult, tx, ty, 90);
@@ -2599,6 +2606,8 @@
       this.paused = true;
       this.physics.pause();
       SFX.stopBGM();
+      // 마지막 프레임에 목표를 채우고 쓰러진 경우에도 일일 도전 보상을 놓치지 않게
+      this.checkDailyClear();
 
       const paintPct = Math.round((this.paintedCount / (GRID_N * GRID_N)) * 100);
       const earnedCoins = Math.round((this.kills * 2 + paintPct * 3) * this.greedMult);
@@ -2661,7 +2670,11 @@
             $('btn-go-ad2x').disabled = true;
             $('btn-go-ad2x').textContent = t('go.adDone', { c: earnedCoins });
           };
+          // 결과 화면 위로 상점이 올라오지 않으므로(게임오버 모달이 DOM상 뒤에 있음)
+          // 상점을 열 때 결과 화면을 잠시 닫아 두고, 상점을 닫으면 결과 화면으로 되돌린다.
+          // (그대로 숨겨 두면 일시정지된 전장에 갇혀 로비로 나갈 수 없다)
           $('btn-go-noads').onclick = () => {
+            goBackToGameover = true;
             $('gameover-modal').classList.add('hidden');
             openDrawer('shop');
           };
@@ -2826,6 +2839,7 @@
     activeScene.paused = true;
     activeScene.physics.pause();
     renderPauseEquip(activeScene);
+    $('btn-pause-sound').textContent = pauseSoundLabel(SFX.isMuted());
     $('pause-modal').classList.remove('hidden');
   };
   $('btn-pause-close').onclick = () => $('btn-resume').onclick();
@@ -2836,9 +2850,10 @@
       activeScene.physics.resume();
     }
   };
+  const pauseSoundLabel = (muted) => `${muted ? '🔇' : '🔊'} ${t('menu.sound')} ${muted ? t('menu.soundOff') : t('menu.soundOn')}`;
   $('btn-pause-sound').onclick = () => {
     const muted = SFX.toggleMute();
-    $('btn-pause-sound').textContent = muted ? t('menu.soundOff') : t('menu.soundOn');
+    $('btn-pause-sound').textContent = pauseSoundLabel(muted);
   };
   $('btn-pause-quit').onclick = () => {
     fadeTransition(() => {
@@ -2861,6 +2876,7 @@
     if (save.gems < 10) return alert(t('alert.reviveNeed'));
     save.gems -= 10;
     persist();
+    goBackToGameover = false;
     $('gameover-modal').classList.add('hidden');
     SFX.startBGM();
     if (activeScene) activeScene.reviveWithRainbow();
@@ -2868,6 +2884,7 @@
 
   $('btn-to-lobby').onclick = () => {
     fadeTransition(() => {
+      goBackToGameover = false;
       $('gameover-modal').classList.add('hidden');
       $('hud-ui').classList.add('hidden');
       $('lobby-ui').classList.remove('hidden');

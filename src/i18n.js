@@ -4,7 +4,7 @@ window.I18N = (() => {
 
   const DICT = {
     ko: {
-      'intro.badge': 'GRAND EDITION v19.0',
+      'intro.badge': 'GRAND EDITION v20.0',
       'intro.sub': '🌈 6개 월드 · 12종 영웅 · 무기 초월 진화!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 화면을 터치하면 메인 BGM과 함께 시작됩니다!',
@@ -50,7 +50,7 @@ window.I18N = (() => {
       'menu.help': '플레이 안내',
       'menu.helpOpen': '보기',
       'menu.helpBody': '이동: 화면을 드래그 · 무기는 자동 발사<br/>레벨업: 웃긴 무기·패시브 3개 중 1개 선택<br/>진화: 무기 Lv.5 + 짝꿍 패시브를 보유하면 초월 진화!<br/>목표: 먹물을 피해 최대한 오래 살아남고 바닥을 칠하세요',
-      'menu.version': '컬러 스플래시 서바이버 · v19.0 GRAND EDITION',
+      'menu.version': '컬러 스플래시 서바이버 · v20.0 GRAND EDITION',
       'menu.backup': '데이터 백업',
       'menu.backupHint': '내보내기 / 불러오기',
       'backup.desc': '아래 코드를 복사해 두면 기기를 바꾸거나 저장이 지워져도 그대로 복원할 수 있어요.',
@@ -271,6 +271,8 @@ window.I18N = (() => {
       'bt.allMax': '🪙 모든 장비가 최대 레벨이에요! 보너스 보석 지급!',
       'bt.chestCoins': '🪙 +150 코인 & 💎 +{g} 보석!',
       'bt.crit': 'CRIT',
+      'bt.bonk': '뿅!',
+      'bt.pop': '펑!',
       'bt.dash': '돌진!',
       'bt.barrage': '탄막!',
       'bt.bossPhase': '보스 패턴!',
@@ -285,7 +287,7 @@ window.I18N = (() => {
     },
 
     en: {
-      'intro.badge': 'GRAND EDITION v19.0',
+      'intro.badge': 'GRAND EDITION v20.0',
       'intro.sub': '🌈 6 Worlds · 12 Heroes · Weapon Evolution!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 Tap the screen to start with the main theme!',
@@ -331,7 +333,7 @@ window.I18N = (() => {
       'menu.help': 'How to play',
       'menu.helpOpen': 'Show',
       'menu.helpBody': 'Move: drag the screen · Weapons fire automatically<br/>Level up: pick 1 of 3 silly weapons or passives<br/>Evolution: hold Weapon Lv.5 + its partner passive<br/>Goal: dodge the ink, survive longer and paint the floor',
-      'menu.version': 'Color Splash Survivors · v19.0 GRAND EDITION',
+      'menu.version': 'Color Splash Survivors · v20.0 GRAND EDITION',
       'menu.backup': 'Data backup',
       'menu.backupHint': 'Export / Restore',
       'backup.desc': 'Copy the code below to restore your save after changing devices or clearing storage.',
@@ -552,6 +554,8 @@ window.I18N = (() => {
       'bt.allMax': '🪙 Everything is maxed! Bonus gems granted!',
       'bt.chestCoins': '🪙 +150 coins & 💎 +{g} gems!',
       'bt.crit': 'CRIT',
+      'bt.bonk': 'Bonk!',
+      'bt.pop': 'Pop!',
       'bt.dash': 'Dash!',
       'bt.barrage': 'Barrage!',
       'bt.bossPhase': 'Boss pattern!',
