@@ -520,6 +520,12 @@
     } else {
       const firstTag = save.firstChargeUsed ? '' : ` <span style="color:#ff2a78;">${t('shop.firstDouble')}</span>`;
       const gemMult = save.firstChargeUsed ? 1 : 2;
+      // v19: 테스트 기간 보석 팩은 팩당 1회만 체험 (무한 보석 파밍 방지 · 인플레 완화)
+      const usedPacks = save.trialPacks || [];
+      const gemBtn = (sku, base, price, cls) => {
+        const used = usedPacks.includes(sku);
+        return `<button class="btn-cartoon ${used ? 'btn-mint' : cls} shop-gem-btn" data-sku="${sku}" data-gems="${base * gemMult}" ${used ? 'disabled' : ''} style="padding:12px 4px;font-size:13px;">${used ? `✓<br><small style="font-size:9.5px;opacity:.75;">${t('shop.trialUsed')}</small>` : `💎 ${base * gemMult}<br><small style="font-size:9.5px;opacity:.75;">${price}</small>`}</button>`;
+      };
       body.innerHTML = seg + `
         <p class="modal-sub">${t('shop.noticeSub')}</p>
         <div class="card-box">
@@ -543,9 +549,9 @@
         <div class="card-box">
           <h4 class="pick-title" style="margin-bottom:12px;">${t('shop.gemTitle', { tag: firstTag })}</h4>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
-            <button class="btn-cartoon btn-blue shop-gem-btn" data-sku="gems_300" data-gems="${300 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${300 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩1,500</small></button>
-            <button class="btn-cartoon btn-pink shop-gem-btn" data-sku="gems_1000" data-gems="${1000 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${1000 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩4,900</small></button>
-            <button class="btn-cartoon btn-yellow shop-gem-btn" data-sku="gems_3000" data-gems="${3000 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${3000 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩11,900</small></button>
+            ${gemBtn('gems_300', 300, '₩1,500', 'btn-blue')}
+            ${gemBtn('gems_1000', 1000, '₩4,900', 'btn-pink')}
+            ${gemBtn('gems_3000', 3000, '₩11,900', 'btn-yellow')}
           </div>
         </div>
         <div class="card-box">
@@ -586,8 +592,12 @@
       }
       body.querySelectorAll('.shop-gem-btn').forEach((btn) => {
         btn.onclick = async () => {
-          if (!(await tryPurchase(btn.dataset.sku || 'gems_300'))) return;
+          const sku = btn.dataset.sku || 'gems_300';
+          if ((save.trialPacks || []).includes(sku)) return;
+          if (!(await tryPurchase(sku))) return;
           save.gems += Number(btn.dataset.gems);
+          save.trialPacks = save.trialPacks || [];
+          save.trialPacks.push(sku);
           save.firstChargeUsed = true;
           save.shopCount = (save.shopCount || 0) + 1;
           persist();

@@ -724,6 +724,7 @@ window.GameData = (() => {
     starterClaimed: false,
     dailyClaimed: false,
     dailyDoneDate: '',
+    trialPacks: [],
   };
 
   const KEY = 'color_splash_save_v3';
@@ -765,7 +766,7 @@ window.GameData = (() => {
       if (!save.unlocked.length) save.unlocked = ['pipi'];
       if (!save.heroLevels || typeof save.heroLevels !== 'object') save.heroLevels = { ...DEFAULT_SAVE.heroLevels };
       if (!save.upgrades || typeof save.upgrades !== 'object') save.upgrades = { ...DEFAULT_SAVE.upgrades };
-      ['questClaims', 'secretsUnlocked', 'discoveredMobs', 'discoveredWeapons', 'discoveredArcanas', 'unlockedStages', 'passClaims'].forEach((k) => {
+      ['questClaims', 'secretsUnlocked', 'discoveredMobs', 'discoveredWeapons', 'discoveredArcanas', 'unlockedStages', 'passClaims', 'trialPacks'].forEach((k) => {
         if (!Array.isArray(save[k])) save[k] = [];
       });
       if (!save.unlockedStages.includes('meadow')) save.unlockedStages.unshift('meadow');
