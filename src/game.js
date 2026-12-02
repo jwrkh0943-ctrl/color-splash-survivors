@@ -1,5 +1,6 @@
 (() => {
-  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, ARCANA, UPGRADES, HYPER, PALETTE, getSave, persist, getHero, getStage, getArcana } = window.GameData;
+  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, ARCANA, UPGRADES, HYPER, PALETTE, getSave, persist, getHero, getStage, getArcana, getDailyChallenge, dateKey, exportCode, importCode } = window.GameData;
+  const Billing = window.Billing;
   const SFX = window.SoundFX;
   const I18N = window.I18N;
   const t = (key, vars) => I18N.t(key, vars);
@@ -33,6 +34,7 @@
   let currentDrawerTab = null;
   let shopTab = 'gems';
   let recordTab = 'quest';
+  let runDaily = false; // v19: 일일 도전 전투 여부
 
   // 하단 토스트 안내
   function showToast(msg) {
@@ -73,6 +75,19 @@
   function getQuestStat(save, stat) {
     if (stat === 'heroCount') return save.unlocked.length;
     return save[stat] || 0;
+  }
+
+  // v19: 일일 도전 목표 문구 · 오늘 완료 여부
+  function dailyGoalText(ch) {
+    const g = ch.goal;
+    const n = g.target;
+    if (g.stat === 'time') return t('daily.goalTime', { n });
+    if (g.stat === 'paint') return t('daily.goalPaint', { n });
+    if (g.stat === 'bosses') return t('daily.goalBosses', { n });
+    return t('daily.goalKills', { n });
+  }
+  function isDailyDone(save) {
+    return save.dailyDoneDate === dateKey();
   }
 
   function hasClaimableQuest(save) {
@@ -162,16 +177,20 @@
     $('lobby-ui').classList.remove('hidden');
   };
 
+  // 출석(일일 보상) → 오늘의 도전 탭으로 이어서 안내 (새 로비 버튼 없이 통합)
   $('btn-quick-daily').onclick = () => {
     const save = getSave();
-    if (save.dailyClaimed) return alert(t('alert.daily'));
-    save.coins += 200;
-    save.gems += 50;
-    save.dailyClaimed = true;
-    persist();
-    SFX.playFever();
+    if (!save.dailyClaimed) {
+      save.coins += 150;
+      save.gems += 30;
+      save.dailyClaimed = true;
+      persist();
+      SFX.playFever();
+      showToast(t('alert.dailyOk'));
+    }
+    recordTab = 'daily';
+    openDrawer('records');
     renderLobby();
-    alert(t('alert.dailyOk'));
   };
 
   $('btn-hero-list').onclick = () => {
@@ -431,6 +450,17 @@
     });
   }
 
+  // v19: 결제 어댑터 경유 (BILLING_LIVE=false 이면 기존처럼 무료 체험으로 즉시 성공)
+  async function tryPurchase(sku) {
+    const res = Billing ? await Billing.purchase(sku) : { ok: true, simulated: true };
+    if (!res || !res.ok) {
+      SFX.playHit();
+      showToast(t('shop.purchaseFail'));
+      return false;
+    }
+    return true;
+  }
+
   function renderShop(save, body) {
     const seg = segBar([
       { id: 'gems', label: t('shop.tabGems') },
@@ -475,7 +505,8 @@
           <button class="btn-cartoon ${save.vipActive ? 'btn-mint' : 'btn-pink'}" id="btn-activate-vip" style="width:100%;" ${save.vipActive ? 'disabled' : ''}>${save.vipActive ? t('vip.active') : t('vip.activate')}</button>
         </div>`;
       if (!save.vipActive) {
-        $('btn-activate-vip').onclick = () => {
+        $('btn-activate-vip').onclick = async () => {
+          if (!(await tryPurchase('vip_membership'))) return;
           save.vipActive = true;
           save.gems += 500;
           save.coins += 1000;
@@ -512,9 +543,9 @@
         <div class="card-box">
           <h4 class="pick-title" style="margin-bottom:12px;">${t('shop.gemTitle', { tag: firstTag })}</h4>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
-            <button class="btn-cartoon btn-blue shop-gem-btn" data-gems="${300 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${300 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩1,500</small></button>
-            <button class="btn-cartoon btn-pink shop-gem-btn" data-gems="${1000 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${1000 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩4,900</small></button>
-            <button class="btn-cartoon btn-yellow shop-gem-btn" data-gems="${3000 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${3000 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩11,900</small></button>
+            <button class="btn-cartoon btn-blue shop-gem-btn" data-sku="gems_300" data-gems="${300 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${300 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩1,500</small></button>
+            <button class="btn-cartoon btn-pink shop-gem-btn" data-sku="gems_1000" data-gems="${1000 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${1000 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩4,900</small></button>
+            <button class="btn-cartoon btn-yellow shop-gem-btn" data-sku="gems_3000" data-gems="${3000 * gemMult}" style="padding:12px 4px;font-size:13px;">💎 ${3000 * gemMult}<br><small style="font-size:9.5px;opacity:.75;">₩11,900</small></button>
           </div>
         </div>
         <div class="card-box">
@@ -527,7 +558,8 @@
           </div>
         </div>`;
       if (!save.noAdsBoost) {
-        $('buy-noads-boost').onclick = () => {
+        $('buy-noads-boost').onclick = async () => {
+          if (!(await tryPurchase('no_ads_boost'))) return;
           save.noAdsBoost = true;
           save.gems += 300;
           save.shopCount = (save.shopCount || 0) + 1;
@@ -539,7 +571,8 @@
         };
       }
       if (!save.starterClaimed) {
-        $('buy-starter').onclick = () => {
+        $('buy-starter').onclick = async () => {
+          if (!(await tryPurchase('starter_bundle'))) return;
           save.gems += 500;
           save.coins += 1000;
           save.starterClaimed = true;
@@ -552,7 +585,8 @@
         };
       }
       body.querySelectorAll('.shop-gem-btn').forEach((btn) => {
-        btn.onclick = () => {
+        btn.onclick = async () => {
+          if (!(await tryPurchase(btn.dataset.sku || 'gems_300'))) return;
           save.gems += Number(btn.dataset.gems);
           save.firstChargeUsed = true;
           save.shopCount = (save.shopCount || 0) + 1;
@@ -580,6 +614,7 @@
   function renderRecords(save, body) {
     const seg = segBar([
       { id: 'quest', label: t('lobby.quest') },
+      { id: 'daily', label: t('daily.tab') },
       { id: 'codex', label: t('lobby.codex') },
       { id: 'secret', label: t('lobby.secret') },
     ], recordTab);
@@ -613,6 +648,37 @@
           renderRecords(save, body);
         };
       });
+    } else if (recordTab === 'daily') {
+      const ch = getDailyChallenge();
+      const done = isDailyDone(save);
+      body.innerHTML = seg + `
+        <div class="daily-hero ${done ? 'done' : ''}">
+          <div class="daily-ico">${ch.icon}</div>
+          <div class="daily-info">
+            <div class="daily-kicker">${t('daily.kicker', { date: dateKey() })}</div>
+            <h3>${L(ch)}</h3>
+            <p>${L(ch, 'desc')}</p>
+          </div>
+        </div>
+        <div class="pick-card">
+          <div class="shop-row">
+            <div>
+              <h4 class="pick-title">${t('daily.goal', { goal: dailyGoalText(ch) })}</h4>
+              <p class="pick-desc">${t('daily.reward', { g: ch.reward.gems, c: ch.reward.coins })}</p>
+            </div>
+            <button class="btn-cartoon ${done ? 'btn-mint' : 'btn-pink'}" id="btn-daily-start" ${done ? 'disabled' : ''}>${done ? t('daily.done') : t('daily.start')}</button>
+          </div>
+        </div>
+        <p class="daily-note">${t('daily.note')}</p>`;
+      const dailyBtn = $('btn-daily-start');
+      if (dailyBtn && !done) {
+        dailyBtn.onclick = () => {
+          runDaily = true;
+          SFX.playEvolve();
+          $('drawer-modal').classList.add('hidden');
+          beginBattle(true);
+        };
+      }
     } else if (recordTab === 'codex') {
       const heroHtml = HEROES.map((h) => {
         const ok = save.unlocked.includes(h.id);
@@ -688,8 +754,18 @@
         <button class="menu-row" id="menu-lang"><span>🌐 ${t('menu.lang')}</span><b>${I18N.isEn ? 'English' : '한국어'}</b></button>
         <button class="menu-row" id="menu-sound"><span>${muted ? '🔇' : '🔊'} ${t('menu.sound')}</span><b>${muted ? t('menu.soundOff') : t('menu.soundOn')}</b></button>
         <button class="menu-row" id="menu-help"><span>📖 ${t('menu.help')}</span><b>${t('menu.helpOpen')}</b></button>
+        <button class="menu-row" id="menu-backup"><span>💾 ${t('menu.backup')}</span><b>${t('menu.backupHint')}</b></button>
       </div>
       <div class="menu-help hidden" id="menu-help-body">${t('menu.helpBody')}</div>
+      <div class="menu-backup hidden" id="menu-backup-body">
+        <p class="backup-desc">${t('backup.desc')}</p>
+        <textarea id="save-code" class="save-code" spellcheck="false" autocomplete="off" placeholder="${t('backup.placeholder')}"></textarea>
+        <div class="backup-actions">
+          <button class="btn-cartoon btn-blue" id="btn-export-save">${t('backup.export')}</button>
+          <button class="btn-cartoon btn-yellow" id="btn-import-save">${t('backup.import')}</button>
+        </div>
+        <p class="backup-hint">${t('backup.selectHint')}</p>
+      </div>
       <div class="menu-foot">${t('menu.version')}</div>`;
     $('menu-lang').onclick = () => {
       I18N.toggle();
@@ -702,6 +778,40 @@
     };
     $('menu-help').onclick = () => {
       $('menu-help-body').classList.toggle('hidden');
+    };
+    $('menu-backup').onclick = () => {
+      $('menu-backup-body').classList.toggle('hidden');
+    };
+    $('btn-export-save').onclick = async () => {
+      const code = exportCode();
+      const ta = $('save-code');
+      if (!code) return alert(t('backup.exportEmpty'));
+      ta.value = code;
+      ta.focus();
+      ta.select();
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      } catch (e) {
+        copied = false;
+      }
+      if (!copied) {
+        try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+      }
+      SFX.playGem();
+      showToast(t(copied ? 'backup.copied' : 'backup.selectHint'));
+    };
+    $('btn-import-save').onclick = () => {
+      const code = ($('save-code').value || '').trim();
+      if (!code) return alert(t('backup.importFail'));
+      if (!confirm(t('backup.importAsk'))) return;
+      if (!importCode(code)) return alert(t('backup.importFail'));
+      previewIdx = Math.max(0, HEROES.findIndex((h) => h.id === getSave().selectedHero));
+      $('drawer-modal').classList.add('hidden');
+      SFX.playFever();
+      showToast(t('backup.importOk'));
+      renderLobby();
     };
   }
 
@@ -777,7 +887,7 @@
         save.selectedHero = picked.id;
         previewIdx = HEROES.findIndex((x) => x.id === picked.id);
       } else {
-        save.coins += 120;
+        save.coins += 100;
       }
       results.push({ hero: picked, isNew });
     }
@@ -841,6 +951,9 @@
 
     create() {
       activeScene = this;
+      // v19: 씬이 재시작되면 이전 판의 풀링 오브젝트가 파괴되어 있으므로 새로 만든다
+      this._floatPool = null;
+      this._equipSig = null;
       this.makeProceduralTextures();
 
       this.save = getSave();
@@ -860,6 +973,12 @@
       this.noHitTime = 0;
 
       // v17: 하이퍼 모드 · 아르카나 · 크리티컬
+      // v19: 일일 도전 규칙 (스테이지·무기 제한 대신 체력·스폰·보스 시각 변형)
+      const dailyRun = runDaily;
+      runDaily = false;
+      this.daily = dailyRun ? getDailyChallenge() : null;
+      this.dailyMods = (this.daily && this.daily.mods) || {};
+      this.dailyGranted = false;
       this.hyper = !!this.save.hyperMode;
       this.hyperReward = this.hyper ? HYPER.rewardMult : 1;
       this.xpPerGem = 3 * (this.hyper ? HYPER.xpMult : 1);
@@ -917,6 +1036,10 @@
       // 상태
       this.hp = 100 + (this.save.upgrades.hp || 0) * 15;
       this.maxHp = this.hp;
+      if (this.dailyMods.hp) {
+        this.maxHp = Math.max(30, Math.round(this.maxHp * this.dailyMods.hp));
+        this.hp = this.maxHp;
+      }
       this.feverMult = 1 + (this.save.upgrades.fever || 0) * 0.12;
       this.defMult = Math.max(0.65, 1 - (this.save.upgrades.def || 0) * 0.05);
       this.freeRevives = this.save.upgrades.revive || 0;
@@ -924,7 +1047,7 @@
       this.baseAreaMult = 1 + (this.save.upgrades.area || 0) * 0.08;
       this.lv = 1;
       this.xp = 0;
-      this.nextXp = 10;
+      this.nextXp = 9;
       this.kills = 0;
       this.runGems = 0;
       this.elapsed = 0;
@@ -932,7 +1055,7 @@
       this.feverTimer = 0;
       this.paused = false;
       this.boss = null;
-      this.nextBossAt = 45;
+      this.nextBossAt = this.dailyMods.bossAt || 45;
       this.nextChestAt = 28;
 
       // 무기·패시브·진화 보유 현황 (뱀서식 6+6 슬롯)
@@ -985,8 +1108,10 @@
       this.physics.add.overlap(this.player, this.gems, this.onCollectGem, null, this);
       this.physics.add.overlap(this.player, this.chests, this.onCollectChest, null, this);
 
-      // 스폰 루프 (하이퍼 모드는 더 빠르게)
-      this.time.addEvent({ delay: this.hyper ? HYPER.spawnDelay : 850, loop: true, callback: () => !this.paused && this.spawnWave() });
+      // 스폰 루프 (하이퍼 모드·일일 도전은 더 빠르게)
+      const baseSpawnDelay = this.hyper ? HYPER.spawnDelay : 800;
+      this.spawnDelay = Math.round(baseSpawnDelay / (this.dailyMods.spawn || 1));
+      this.time.addEvent({ delay: this.spawnDelay, loop: true, callback: () => !this.paused && this.spawnWave() });
       this.time.addEvent({ delay: 160, loop: true, callback: () => !this.paused && this.trailPaint() });
 
       // 시작 시 중앙 깔끔한 스플래시 한 방
@@ -1280,7 +1405,9 @@
         this.spawnElite();
         this.nextEliteAt += 24;
       }
-      const count = 2 + Math.floor(this.elapsed / 22) + (this.hyper ? HYPER.countBonus : 0);
+      // v19: 초반 2분 템포 — 조금 더 자주·많이 몰려와 레벨업 손맛을 앞당긴다
+      const earlyBoost = this.elapsed < 120 ? 1 : 0;
+      const count = 2 + Math.floor(this.elapsed / 20) + earlyBoost + (this.hyper ? HYPER.countBonus : 0);
       const keys = ['mob_ink', 'mob_dust', 'mob_octo'];
       for (let i = 0; i < Math.min(8, count); i++) {
         const ang = Math.random() * Math.PI * 2;
@@ -1294,7 +1421,7 @@
         m.body.setCircle(16, m.width / 2 - 16, m.height / 2 - 16);
         m.hp = (18 + this.elapsed * 0.9) * this.stage.enemyMult * (this.hyper ? 1.12 : 1);
         m.maxHp = m.hp;
-        m.spd = (65 + Math.min(75, this.elapsed * 0.6)) * (0.9 + this.stage.enemyMult * 0.1) * (this.hyper ? HYPER.enemySpeed : 1);
+        m.spd = (65 + Math.min(75, this.elapsed * 0.6)) * (0.9 + this.stage.enemyMult * 0.1) * (this.hyper ? HYPER.enemySpeed : 1) * (this.dailyMods.enemySpd || 1);
         m.isBoss = false;
         m.frozenUntil = 0;
       }
@@ -1368,7 +1495,7 @@
       e.setTint(0xffd400);
       e.hp = (150 + this.elapsed * 7) * this.stage.enemyMult;
       e.maxHp = e.hp;
-      e.spd = (58 + Math.min(50, this.elapsed * 0.4)) * (this.hyper ? HYPER.enemySpeed : 1);
+      e.spd = (58 + Math.min(50, this.elapsed * 0.4)) * (this.hyper ? HYPER.enemySpeed : 1) * (this.dailyMods.enemySpd || 1);
       e.isBoss = false;
       e.isElite = true;
       e.frozenUntil = 0;
@@ -1734,7 +1861,30 @@
 
       if (Math.floor(time / 120) !== Math.floor((time - delta) / 120)) {
         this.updateHUD();
+        this.checkDailyClear();
       }
+    }
+
+    // v19: 일일 도전 목표 달성 즉시 보상 지급 (판을 끝까지 보지 않아도 된다)
+    checkDailyClear() {
+      if (!this.daily || this.dailyGranted) return;
+      const p = this.dailyProgress();
+      if (!p.done) return;
+      const save = getSave();
+      if (save.dailyDoneDate === dateKey()) {
+        this.dailyGranted = true;
+        return;
+      }
+      save.dailyDoneDate = dateKey();
+      save.gems += this.daily.reward.gems;
+      save.coins += this.daily.reward.coins;
+      persist();
+      this.dailyGranted = true;
+      SFX.playFever();
+      this.cameras.main.flash(320, 255, 240, 120);
+      if (this.player) this.showFloatText(this.player.x, this.player.y - 70, t('daily.clearedShort'), '#ffd400', 20);
+      showToast(t('daily.cleared', { g: this.daily.reward.gems, c: this.daily.reward.coins }));
+      this.updateHUD();
     }
 
     fireWeapons(dt, time) {
@@ -1811,9 +1961,9 @@
         }
         if (picks.length === 0) picks.push(t('bt.allMax'));
       }
-      const bonusGems = this.save.vipActive ? 40 : 20;
+      const bonusGems = this.save.vipActive ? 30 : 15;
       this.runGems += bonusGems;
-      this.save.coins += 150;
+      this.save.coins += 120;
       persist();
 
       $('chest-rewards').innerHTML = `
@@ -2178,10 +2328,14 @@
       }
 
       this.dropGem(e.x, e.y, (isBoss || isElite) ? 'dia' : (Math.random() < 0.08 ? 'dia' : 'xp'));
+      // v19: 첫 2분은 경험치 보석이 한 번 더 떨어져 초반 레벨업·진화가 빨라진다
+      if (this.elapsed < 120 && !isBoss && !isElite && Math.random() < 0.45) {
+        this.dropGem(e.x + (Math.random() - 0.5) * 26, e.y + (Math.random() - 0.5) * 26, 'xp');
+      }
 
       if (e.aura) { e.aura.destroy(); e.aura = null; }
       if (isElite) {
-        const eliteGems = Math.round(4 * this.hyperReward);
+        const eliteGems = Math.round(3 * this.hyperReward);
         this.runGems += eliteGems;
         this.showFloatText(e.x, e.y - 34, `👑 💎 +${eliteGems}`, '#a855f7', 16);
         SFX.playBoom();
@@ -2234,11 +2388,12 @@
       if (type === 'dia') {
         this.runGems += Math.max(1, Math.round(2 * this.hyperReward));
       } else {
-        this.xp += (this.xpPerGem || 3);
+        const earlyXp = this.elapsed < 120 ? 1.3 : 1;
+        this.xp += Math.round((this.xpPerGem || 3) * earlyXp);
         if (this.xp >= this.nextXp) {
           this.xp -= this.nextXp;
           this.lv++;
-          this.nextXp = Math.round(this.nextXp * 1.35 + 6);
+          this.nextXp = Math.round(this.nextXp * 1.28 + 5);
           this.openLevelUp();
         }
       }
@@ -2291,8 +2446,10 @@
     }
 
     showFloatText(x, y, msg, color = '#1e1b4b', size = 15) {
-      if (!this._floatPool) {
+      if (!this._floatPool || this._floatPool.some((o) => !o.scene)) {
         this._floatPool = [];
+      }
+      if (!this._floatPool.length) {
         for (let i = 0; i < 28; i++) {
           const obj = this.add.text(-999, -999, '', {
             fontFamily: 'Jua',
@@ -2449,6 +2606,16 @@
         save.secretsUnlocked.push('sec_nohit');
         save.gems += 200;
       }
+      // v19: 일일 도전 결과 (목표 달성 보상은 checkDailyClear 에서 즉시 지급)
+      let dailyLine = '';
+      if (this.daily) {
+        const dp = this.dailyProgress();
+        if (save.dailyDoneDate === dateKey()) {
+          dailyLine = `<div class="go-note daily-done">${t('daily.cleared', { g: this.daily.reward.gems, c: this.daily.reward.coins })}</div>`;
+        } else {
+          dailyLine = `<div class="go-note">${t('daily.missed', { cur: dp.cur, target: dp.target })}</div>`;
+        }
+      }
       checkStageAutoUnlock(save);
       persist();
 
@@ -2460,6 +2627,7 @@
         <div class="go-stat"><span>${t('go.sPaint')}</span><b>${paintPct}%</b></div>
         <div class="go-stat"><span>${t('go.sKills')}</span><b>${this.kills}</b></div>
         <div class="go-stat"><span>${t('go.sReward')}</span><b>+${earnedCoins} 🪙</b><span>💎 +${this.runGems}</span></div>
+        ${dailyLine}
         ${this.hyper ? `<div class="go-note">${t('go.hyperBonus')}</div>` : ''}
         ${arcLine}
       `;
@@ -2475,7 +2643,9 @@
               <button class="btn-ghost" id="btn-go-noads" style="width:100%;">${t('go.offerNoAds')}</button>
             </div>
           `;
-          $('btn-go-ad2x').onclick = () => {
+          $('btn-go-ad2x').onclick = async () => {
+            const ad = Billing ? await Billing.showRewardedAd() : { rewarded: true };
+            if (!ad || !ad.rewarded) return;
             save.coins += earnedCoins;
             persist(); SFX.playFever();
             $('btn-go-ad2x').disabled = true;
@@ -2488,6 +2658,18 @@
         }
       }
       $('gameover-modal').classList.remove('hidden');
+    }
+
+    dailyProgress() {
+      if (!this.daily) return { cur: 0, target: 0, done: false };
+      const g = this.daily.goal;
+      const paintPct = Math.round((this.paintedCount / (GRID_N * GRID_N)) * 100);
+      let raw = 0;
+      if (g.stat === 'time') raw = Math.floor(this.elapsed);
+      else if (g.stat === 'paint') raw = paintPct;
+      else if (g.stat === 'kills') raw = this.kills;
+      else if (g.stat === 'bosses') raw = this.bossKillsThisRun || 0;
+      return { cur: Math.min(raw, g.target), raw, target: g.target, done: raw >= g.target };
     }
 
     updateHUD() {
@@ -2504,6 +2686,16 @@
         : t('hud.fever', { p: Math.round(this.fever) });
 
       const lb = this.limitBreak || 0;
+      const dailyEl = $('hud-daily');
+      if (dailyEl) {
+        if (this.daily) {
+          const dp = this.dailyProgress();
+          dailyEl.classList.remove('hidden');
+          dailyEl.textContent = t('daily.hud', { cur: dp.cur, target: dp.target });
+        } else {
+          dailyEl.classList.add('hidden');
+        }
+      }
       const lbEl = $('hud-limit');
       if (lbEl) {
         lbEl.classList.toggle('hidden', lb <= 0);
@@ -2573,7 +2765,7 @@
   ensureGame();
 
   // ---------- 시작 & 부활/로비 복귀 ----------
-  $('btn-play').onclick = () => {
+  function beginBattle(daily = false) {
     // 판 시작 전 아르카나 변주 카드 3지선다
     const pool = Phaser.Utils.Array.Shuffle(ARCANA.slice()).slice(0, 3);
     const box = $('arcana-choices');
@@ -2592,6 +2784,7 @@
     $('arcana-modal').classList.remove('hidden');
 
     const startBattle = () => {
+      runDaily = daily;
       $('arcana-modal').classList.add('hidden');
       fadeTransition(() => {
         $('lobby-ui').classList.add('hidden');
@@ -2614,7 +2807,9 @@
       SFX.playPop();
       startBattle();
     };
-  };
+  }
+
+  $('btn-play').onclick = () => beginBattle(false);
 
   $('btn-pause').onclick = () => {
     if (!activeScene || activeScene.paused) return;

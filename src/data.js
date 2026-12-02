@@ -560,6 +560,74 @@ window.GameData = (() => {
     xpMult: 1.5,
   };
 
+  // v19: 일일 도전 — 날짜 시드로 하루 1종이 순환 (전투 규칙 변형 + 달성 보상)
+  // mods: hp(최대체력 배율) / spawn(스폰 배율) / enemySpd(적 이동 배율) / bossAt(첫 보스 시각)
+  const DAILY_CHALLENGES = [
+    {
+      id: 'survive90', icon: '⏱️',
+      name: '90초 생존', name_en: 'Survive 90s',
+      desc: '먹물을 피해 90초만 버텨요!', desc_en: 'Dodge the ink for 90 seconds!',
+      goal: { stat: 'time', target: 90 }, mods: {},
+      reward: { gems: 60, coins: 300 },
+    },
+    {
+      id: 'paint18', icon: '🎨',
+      name: '18% 색칠', name_en: 'Paint 18%',
+      desc: '한 판에서 바닥 18%를 색칠해요!', desc_en: 'Paint 18% of the floor in one run!',
+      goal: { stat: 'paint', target: 18 }, mods: {},
+      reward: { gems: 70, coins: 350 },
+    },
+    {
+      id: 'boss1', icon: '👑',
+      name: '보스 1회 처치', name_en: 'Beat 1 boss',
+      desc: '왕관 먹물 대왕이 32초에 먼저 찾아와요. 쓰러뜨려요!',
+      desc_en: 'The Ink King arrives at 32s. Take it down!',
+      goal: { stat: 'bosses', target: 1 }, mods: { bossAt: 32 },
+      reward: { gems: 80, coins: 400 },
+    },
+    {
+      id: 'kills100', icon: '🫧',
+      name: '먹물 100마리', name_en: 'Defeat 100 ink',
+      desc: '먹물이 조금 더 몰려와요. 100마리를 처치해요!',
+      desc_en: 'A few more ink blobs swarm in. Defeat 100 of them!',
+      goal: { stat: 'kills', target: 100 }, mods: { spawn: 1.15 },
+      reward: { gems: 70, coins: 350 },
+    },
+    {
+      id: 'glass60', icon: '💎',
+      name: '유리 붓 60초', name_en: 'Glass brush 60s',
+      desc: '최대 체력 -25%로 60초를 버텨요!',
+      desc_en: 'Survive 60 seconds with 25% less max HP!',
+      goal: { stat: 'time', target: 60 }, mods: { hp: 0.75 },
+      reward: { gems: 90, coins: 450 },
+    },
+    {
+      id: 'rush80', icon: '⚡',
+      name: '먹물 러시 80초', name_en: 'Ink rush 80s',
+      desc: '적이 1.3배 빨리 몰려와요. 80초 생존!',
+      desc_en: 'Enemies swarm 1.3x faster. Survive 80 seconds!',
+      goal: { stat: 'time', target: 80 }, mods: { spawn: 1.3, enemySpd: 1.1 },
+      reward: { gems: 80, coins: 400 },
+    },
+  ];
+
+  // 로컬 날짜 키 (YYYY-MM-DD) · 날짜 시드 계산
+  const dateKey = (d = new Date()) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+  const dayNumber = (d = new Date()) => {
+    const local = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    return Math.floor(local.getTime() / 86400000);
+  };
+  const getDailyChallenge = (d = new Date()) => {
+    const n = dayNumber(d);
+    const idx = ((n % DAILY_CHALLENGES.length) + DAILY_CHALLENGES.length) % DAILY_CHALLENGES.length;
+    return DAILY_CHALLENGES[idx];
+  };
+
   const QUESTS = [
     { id: 'q_paint5', title: '첫 물감 5% 색칠하기', title_en: 'Paint 5% for the first time', icon: '🎨', target: 5, stat: 'bestPaint', rewardGems: 100, rewardCoins: 0 },
     { id: 'q_kill30', title: '먹물 30마리 처치하기', title_en: 'Defeat 30 ink monsters', icon: '🫧', target: 30, stat: 'totalKills', rewardGems: 0, rewardCoins: 300 },
@@ -655,6 +723,7 @@ window.GameData = (() => {
     discoveredArcanas: [],
     starterClaimed: false,
     dailyClaimed: false,
+    dailyDoneDate: '',
   };
 
   const KEY = 'color_splash_save_v3';
@@ -675,6 +744,41 @@ window.GameData = (() => {
     localStorage.setItem(KEY, JSON.stringify(save));
   };
 
+  // v19: 세이브 백업/복원 (Base64 코드 · 기기 변경·초기화 대비)
+  const PREFIX = 'CSS19-';
+  const exportCode = () => {
+    if (!save) load();
+    try {
+      return PREFIX + btoa(unescape(encodeURIComponent(JSON.stringify(save))));
+    } catch (e) {
+      return '';
+    }
+  };
+  const importCode = (code) => {
+    let raw = String(code || '').trim().replace(/\s+/g, '');
+    if (!raw) return false;
+    if (raw.toUpperCase().startsWith(PREFIX)) raw = raw.slice(PREFIX.length);
+    try {
+      const obj = JSON.parse(decodeURIComponent(escape(atob(raw))));
+      if (!obj || typeof obj !== 'object' || !Array.isArray(obj.unlocked)) return false;
+      save = { ...DEFAULT_SAVE, ...obj };
+      if (!save.unlocked.length) save.unlocked = ['pipi'];
+      if (!save.heroLevels || typeof save.heroLevels !== 'object') save.heroLevels = { ...DEFAULT_SAVE.heroLevels };
+      if (!save.upgrades || typeof save.upgrades !== 'object') save.upgrades = { ...DEFAULT_SAVE.upgrades };
+      ['questClaims', 'secretsUnlocked', 'discoveredMobs', 'discoveredWeapons', 'discoveredArcanas', 'unlockedStages', 'passClaims'].forEach((k) => {
+        if (!Array.isArray(save[k])) save[k] = [];
+      });
+      if (!save.unlockedStages.includes('meadow')) save.unlockedStages.unshift('meadow');
+      if (!save.discoveredWeapons.includes('hammer')) save.discoveredWeapons.push('hammer');
+      save.coins = Math.max(0, Number(save.coins) || 0);
+      save.gems = Math.max(0, Number(save.gems) || 0);
+      persist();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+
   load();
 
   return {
@@ -688,6 +792,12 @@ window.GameData = (() => {
     ARCANA,
     UPGRADES,
     HYPER,
+    DAILY_CHALLENGES,
+    dateKey,
+    getDailyChallenge,
+    exportCode,
+    importCode,
+    DEFAULT_SAVE,
     PALETTE,
     getSave: () => save,
     persist,
