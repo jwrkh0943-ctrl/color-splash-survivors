@@ -1380,6 +1380,7 @@
     }
 
     // 스테이지 색감 구역: 넓은 맵에 색이 다른 물감 구역을 깔아 방향 감각을 준다
+    // v22: 여러 개 타원을 매 프레임 겹쳐 그리던 것을 반해상도 텍스처 한 장으로 구워 드로우콜·오버드로 절약
     spawnPaintZones() {
       const cols = {
         meadow: [0xc7f9a8, 0xfff3a8, 0xd9c7ff, 0xffd6e8],
@@ -1389,39 +1390,56 @@
         snow: [0xe0f2fe, 0xffffff, 0xcfe8ff, 0xe8f7ff],
         castle: [0xfff2b8, 0xf0d4ff, 0xffe0c7, 0xd6f5ff],
       }[this.stage.id] || [0xffffff];
-      const g = this.add.graphics().setDepth(0.4);
-      this.paintZones = [];
-      for (let i = 0; i < 26; i++) {
-        const x = 220 + Math.random() * (WORLD - 440);
-        const y = 220 + Math.random() * (WORLD - 440);
-        const rx = 220 + Math.random() * 260;
-        const ry = 200 + Math.random() * 240;
-        const col = cols[i % cols.length];
-        g.fillStyle(col, 0.3);
-        g.fillEllipse(x, y, rx * 2, ry * 2);
-        this.paintZones.push({ x, y, rx, ry, col });
+      const key = `zones_${this.stage.id}`;
+      const half = WORLD / 2;
+      if (!this.textures.exists(key)) {
+        const cv = document.createElement('canvas');
+        cv.width = half;
+        cv.height = half;
+        const c = cv.getContext('2d');
+        for (let i = 0; i < 26; i++) {
+          const x = (220 + Math.random() * (WORLD - 440)) / 2;
+          const y = (220 + Math.random() * (WORLD - 440)) / 2;
+          const rx = (220 + Math.random() * 260) / 2;
+          const ry = (200 + Math.random() * 240) / 2;
+          const col = cols[i % cols.length];
+          const g = c.createRadialGradient(x, y, rx * 0.15, x, y, Math.max(rx, ry));
+          const hex = `#${col.toString(16).padStart(6, '0')}`;
+          g.addColorStop(0, hex + '66');
+          g.addColorStop(0.7, hex + '40');
+          g.addColorStop(1, hex + '00');
+          c.fillStyle = g;
+          c.save();
+          c.translate(x, y);
+          c.scale(1, ry / Math.max(rx, ry));
+          c.beginPath();
+          c.arc(0, 0, Math.max(rx, ry), 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+        }
+        this.textures.addCanvas(key, cv);
       }
+      this.zoneImg = this.add.image(0, 0, key).setOrigin(0, 0).setScale(2).setDepth(0.4);
     }
 
-    // 외곽 울타리(물감 묻은 기동) — 맵 경계를 눈으로 확인
+    // 외곽 울타리(물감 묻은 기동) — 맵 경계를 눈으로 확인 (정적 Graphics 한 장으로 묶어 드로우콜 절약)
     spawnFences() {
       const step = 300;
-      const g = this.add.container(0, 0).setDepth(3);
+      const g = this.decorGfx || (this.decorGfx = this.add.graphics().setDepth(3));
+      this.fenceGfx = g;
+      const post = (x, y, w, h, dotY, dotR) => {
+        g.fillStyle(0xf5e6c8, 1);
+        g.fillRect(x - w / 2, y - h / 2, w, h);
+        g.lineStyle(3, 0x1e1b4b, 1);
+        g.strokeRect(x - w / 2, y - h / 2, w, h);
+        g.fillStyle(PALETTE[Math.floor(Math.random() * PALETTE.length)], 0.95);
+        g.fillCircle(x, y + dotY, dotR);
+      };
       for (let x = 60; x <= WORLD - 60; x += step) {
-        [60, WORLD - 60].forEach((y) => {
-          const post = this.add.rectangle(x, y, 14, 30, 0xf5e6c8).setStrokeStyle(3, 0x1e1b4b);
-          g.add(post);
-          const splash = this.add.circle(x, y - 16, 7, PALETTE[Math.floor(Math.random() * PALETTE.length)], 0.9);
-          g.add(splash);
-        });
+        [60, WORLD - 60].forEach((y) => post(x, y, 14, 30, -16, 7));
       }
       for (let y = 60; y <= WORLD - 60; y += step) {
-        [60, WORLD - 60].forEach((x) => {
-          const post = this.add.rectangle(x, y, 30, 14, 0xf5e6c8).setStrokeStyle(3, 0x1e1b4b);
-          g.add(post);
-          const splash = this.add.circle(x, y - 12, 6, PALETTE[Math.floor(Math.random() * PALETTE.length)], 0.9);
-          g.add(splash);
-        });
+        [60, WORLD - 60].forEach((x) => post(x, y, 30, 14, -12, 6));
       }
     }
 
@@ -2184,67 +2202,123 @@
       this.tweens.add({ targets: f, scale: 2.1, alpha: 0, duration: 190, onComplete: () => f.destroy() });
     }
 
+    // v22: 월드 장식 — 개별 오브젝트 118개(컨테이너+자식) 대신 정적 Graphics 한 장에 그려 드로우콜 절약
     spawnWorldLandmarks() {
       const id = this.stage.id;
-      const count = 118; // v22: 맵 2.8배 확장에 맞춰 장식도 2.8배
+      const g = this.decorGfx || (this.decorGfx = this.add.graphics().setDepth(3));
+      this.decorGfx = g;
+      const OUT = 0x1e1b4b;
+      const count = 118;
+      const shadow = (x, y, w) => { g.fillStyle(OUT, 0.16); g.fillEllipse(x, y + 18, w, 16); };
       for (let i = 0; i < count; i++) {
         const lx = 110 + Math.random() * (WORLD - 220);
         const ly = 110 + Math.random() * (WORLD - 220);
         if (Phaser.Math.Distance.Between(lx, ly, WORLD / 2, WORLD / 2) < 200) continue;
-        const g = this.add.container(lx, ly).setDepth(3 + Math.random() * 0.5);
-        const scale = 0.85 + Math.random() * 0.5;
-        g.setScale(scale);
-        const sh = this.add.ellipse(0, 18, 42, 16, 0x1e1b4b, 0.18);
-        g.add(sh);
         const pick = i % 7;
+        const s = 0.85 + Math.random() * 0.5;
         if (id === 'meadow') {
           if (pick < 3) {
-            g.add(this.add.rectangle(0, 6, 12, 22, 0x92400e).setStrokeStyle(2, 0x1e1b4b));
-            g.add(this.add.circle(0, -14, 22, 0x22c55e).setStrokeStyle(2.5, 0x1e1b4b));
-            g.add(this.add.circle(-7, -18, 6, 0x86efac, 0.7));
+            shadow(lx, ly, 42 * s);
+            g.fillStyle(0x92400e, 1);
+            g.fillRect(lx - 6 * s, ly - 4 * s, 12 * s, 22 * s);
+            g.lineStyle(2 * s, OUT, 1);
+            g.strokeRect(lx - 6 * s, ly - 4 * s, 12 * s, 22 * s);
+            g.fillStyle(0x22c55e, 1);
+            g.fillCircle(lx, ly - 18 * s, 22 * s);
+            g.strokeCircle(lx, ly - 18 * s, 22 * s);
+            g.fillStyle(0x86efac, 0.8);
+            g.fillCircle(lx - 7 * s, ly - 24 * s, 6 * s);
           } else if (pick < 5) {
-            // 잔디 타래 + 꽃
-            for (let k = -1; k <= 1; k++) {
-              g.add(this.add.ellipse(k * 10, 4, 7, 20, 0x4ade80).setStrokeStyle(1.6, 0x1e1b4b).setAngle(k * 12));
-            }
-            const fl = this.add.circle(0, -12, 7, PALETTE[i % PALETTE.length]).setStrokeStyle(2, 0x1e1b4b);
-            g.add(fl);
-            g.add(this.add.circle(0, -12, 2.6, 0xfff7c0));
+            shadow(lx, ly, 30 * s);
+            g.fillStyle(0x4ade80, 1);
+            g.fillEllipse(lx - 10 * s, ly + 4 * s, 7 * s, 20 * s);
+            g.fillEllipse(lx, ly + 2 * s, 7 * s, 22 * s);
+            g.fillEllipse(lx + 10 * s, ly + 4 * s, 7 * s, 20 * s);
+            g.fillStyle(PALETTE[i % PALETTE.length], 1);
+            g.fillCircle(lx, ly - 12 * s, 7 * s);
+            g.lineStyle(1.8 * s, OUT, 1);
+            g.strokeCircle(lx, ly - 12 * s, 7 * s);
+            g.fillStyle(0xfff7c0, 1);
+            g.fillCircle(lx, ly - 12 * s, 2.6 * s);
           } else if (pick < 6) {
-            // 조약돌 무리
+            shadow(lx, ly, 34 * s);
             [[-8, 4, 9], [7, 6, 7], [0, -6, 6]].forEach(([dx, dy, r]) => {
-              g.add(this.add.circle(dx, dy, r, 0xd6d3c4).setStrokeStyle(2, 0x1e1b4b));
+              g.fillStyle(0xd6d3c4, 1);
+              g.fillCircle(lx + dx * s, ly + dy * s, r * s);
+              g.lineStyle(1.8 * s, OUT, 1);
+              g.strokeCircle(lx + dx * s, ly + dy * s, r * s);
             });
           } else {
-            g.add(this.add.rectangle(0, 2, 26, 8, 0xd9f99d, 0.9).setStrokeStyle(1.6, 0x86efac));
+            g.fillStyle(0xd9f99d, 0.95);
+            g.fillEllipse(lx, ly + 2 * s, 30 * s, 12 * s);
           }
         } else if (id === 'beach') {
           if (pick < 3) {
-            g.add(this.add.rectangle(0, 2, 10, 28, 0xb45309).setStrokeStyle(2, 0x1e1b4b));
-            g.add(this.add.ellipse(-12, -14, 24, 10, 0x16a34a).setAngle(-25).setStrokeStyle(2, 0x1e1b4b));
-            g.add(this.add.ellipse(12, -14, 24, 10, 0x22c55e).setAngle(25).setStrokeStyle(2, 0x1e1b4b));
-            g.add(this.add.circle(0, -18, 12, 0x4ade80).setStrokeStyle(2, 0x1e1b4b));
+            shadow(lx, ly, 40 * s);
+            g.fillStyle(0xb45309, 1);
+            g.fillRect(lx - 5 * s, ly - 8 * s, 10 * s, 26 * s);
+            g.lineStyle(2 * s, OUT, 1);
+            g.strokeRect(lx - 5 * s, ly - 8 * s, 10 * s, 26 * s);
+            g.fillStyle(0x16a34a, 1);
+            g.fillEllipse(lx - 13 * s, ly - 12 * s, 26 * s, 11 * s);
+            g.fillStyle(0x22c55e, 1);
+            g.fillEllipse(lx + 13 * s, ly - 14 * s, 24 * s, 10 * s);
+            g.fillStyle(0x4ade80, 1);
+            g.fillCircle(lx, ly - 18 * s, 11 * s);
+            g.lineStyle(2 * s, OUT, 1);
+            g.strokeCircle(lx, ly - 18 * s, 11 * s);
           } else if (pick < 5) {
-            g.add(this.add.ellipse(0, 0, 40, 16, 0xfde68a).setStrokeStyle(2, 0x1e1b4b));
-            g.add(this.add.ellipse(0, -6, 22, 10, 0xfef3c7));
+            g.fillStyle(0xfde68a, 1);
+            g.fillEllipse(lx, ly + 2 * s, 46 * s, 18 * s);
+            g.lineStyle(2 * s, OUT, 1);
+            g.strokeEllipse(lx, ly + 2 * s, 46 * s, 18 * s);
+            g.fillStyle(0xfef3c7, 1);
+            g.fillEllipse(lx, ly - 4 * s, 24 * s, 9 * s);
           } else {
-            // 조개·별 불가사리
-            const c = this.add.circle(0, 0, 10, pick % 2 ? 0xfbcfe8 : 0xfda4af).setStrokeStyle(2, 0x1e1b4b);
-            g.add(c);
-            g.add(this.add.rectangle(0, 0, 18, 2, 0xffffff, 0.7));
+            shadow(lx, ly, 24 * s);
+            g.fillStyle(pick % 2 ? 0xfbcfe8 : 0xfda4af, 1);
+            g.fillCircle(lx, ly, 10 * s);
+            g.lineStyle(2 * s, OUT, 1);
+            g.strokeCircle(lx, ly, 10 * s);
+            g.fillStyle(0xffffff, 0.75);
+            g.fillRect(lx - 9 * s, ly - 1 * s, 18 * s, 2 * s);
           }
         } else if (id === 'candy') {
-          g.add(this.add.rectangle(0, 4, 7, 26, 0xffffff).setStrokeStyle(2, 0x1e1b4b));
-          g.add(this.add.circle(0, -14, 16, i % 2 === 0 ? 0xff4d8d : 0x38bdf8).setStrokeStyle(2.5, 0x1e1b4b));
-          g.add(this.add.circle(0, -14, 8, 0xffffff, 0.55));
+          shadow(lx, ly, 30 * s);
+          g.fillStyle(0xffffff, 1);
+          g.fillRect(lx - 3.5 * s, ly - 4 * s, 7 * s, 26 * s);
+          g.lineStyle(2 * s, OUT, 1);
+          g.strokeRect(lx - 3.5 * s, ly - 4 * s, 7 * s, 26 * s);
+          g.fillStyle(i % 2 === 0 ? 0xff4d8d : 0x38bdf8, 1);
+          g.fillCircle(lx, ly - 16 * s, 16 * s);
+          g.strokeCircle(lx, ly - 16 * s, 16 * s);
+          g.fillStyle(0xffffff, 0.55);
+          g.fillCircle(lx, ly - 16 * s, 8 * s);
         } else if (id === 'cosmos') {
-          g.add(this.add.polygon(0, -6, [0, -24, 14, 0, 0, 14, -14, 0], i % 2 === 0 ? 0xa855f7 : 0x38bdf8).setStrokeStyle(2.5, 0xffffff));
+          const col = i % 2 === 0 ? 0xa855f7 : 0x38bdf8;
+          g.fillStyle(col, 1);
+          g.fillTriangle(lx, ly - 26 * s, lx + 14 * s, ly - 6 * s, lx, ly + 12 * s);
+          g.fillTriangle(lx, ly - 26 * s, lx - 14 * s, ly - 6 * s, lx, ly + 12 * s);
+          g.lineStyle(2.2 * s, 0xffffff, 0.9);
+          g.strokeTriangle(lx, ly - 26 * s, lx + 14 * s, ly - 6 * s, lx, ly + 12 * s);
+          g.strokeTriangle(lx, ly - 26 * s, lx - 14 * s, ly - 6 * s, lx, ly + 12 * s);
         } else if (id === 'snow') {
-          g.add(this.add.triangle(0, -10, -18, 18, 0, -24, 18, 18, 0x38bdf8).setStrokeStyle(2.5, 0x1e1b4b));
-          g.add(this.add.triangle(0, -18, -12, 6, 0, -24, 12, 6, 0xffffff, 0.85));
+          shadow(lx, ly, 36 * s);
+          g.fillStyle(0x38bdf8, 1);
+          g.fillTriangle(lx - 18 * s, ly + 18 * s, lx, ly - 24 * s, lx + 18 * s, ly + 18 * s);
+          g.lineStyle(2.2 * s, OUT, 1);
+          g.strokeTriangle(lx - 18 * s, ly + 18 * s, lx, ly - 24 * s, lx + 18 * s, ly + 18 * s);
+          g.fillStyle(0xffffff, 0.9);
+          g.fillTriangle(lx - 8 * s, ly + 8 * s, lx, ly - 18 * s, lx + 8 * s, ly + 8 * s);
         } else {
-          g.add(this.add.rectangle(0, -2, 20, 32, 0xfef3c7).setStrokeStyle(2.5, 0x1e1b4b));
-          g.add(this.add.rectangle(0, -18, 26, 8, 0xfbbf24).setStrokeStyle(2, 0x1e1b4b));
+          shadow(lx, ly, 30 * s);
+          g.fillStyle(0xfef3c7, 1);
+          g.fillRect(lx - 10 * s, ly - 18 * s, 20 * s, 32 * s);
+          g.lineStyle(2.2 * s, OUT, 1);
+          g.strokeRect(lx - 10 * s, ly - 18 * s, 20 * s, 32 * s);
+          g.fillStyle(0xfbbf24, 1);
+          g.fillRect(lx - 13 * s, ly - 26 * s, 26 * s, 8 * s);
+          g.strokeRect(lx - 13 * s, ly - 26 * s, 26 * s, 8 * s);
         }
       }
     }
