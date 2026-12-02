@@ -1468,3 +1468,65 @@ html, body {
 .backup-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .backup-actions .btn-cartoon { width: 100%; font-size: 12px; padding: 10px 8px; }
 .backup-hint { font-size: 10px; color: #b6c0cf; text-align: center; margin: 8px 0 0; }
+
+/* =====================================================================
+   v20 디테일 보정
+   - iOS/TWA Safe Area(노치·홈 인디케이터) 회피
+   - 360px 폭에서 프로필 이름 두 줄 깨짐 · BATTLE START 글자 넘침 방지
+   - 토스트/컬러버프 알림이 홈 인디케이터에 가리지 않게
+   ===================================================================== */
+
+.overlay {
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-right: calc(16px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(16px + env(safe-area-inset-left, 0px));
+}
+.intro-overlay {
+  padding-top: calc(18px + env(safe-area-inset-top, 0px));
+  padding-right: calc(18px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(18px + env(safe-area-inset-left, 0px));
+}
+.hud {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-right: calc(10px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(10px + env(safe-area-inset-left, 0px));
+}
+.modal {
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-right: calc(14px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(14px + env(safe-area-inset-left, 0px));
+}
+.toast {
+  bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(92vw, 420px);
+  font-size: 11.5px;
+  padding: 7px 14px;
+}
+.color-buff { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+
+/* 프로필 이름은 항상 한 줄 (360px에서 '아뜰리에 대/장'으로 깨지던 문제) */
+.profile-pill { min-width: 0; }
+.prof-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* HUD 칩이 6개(일일 도전+리미트 브레이크)일 때 화면 밖으로 밀리지 않게 */
+.hud-stats-row { flex-wrap: wrap; row-gap: 4px; }
+
+/* 좁은 화면: BATTLE START 글자가 버튼 밖으로 넘치던 문제 */
+@media (max-width: 380px) {
+  .lobby-actions { grid-template-columns: 1fr 1fr 1fr 1.72fr; gap: 6px; }
+  .btn-play { font-size: 12.5px; padding: 0 4px; gap: 0; }
+  .btn-play .play-svg { display: none; }
+  .profile-pill { font-size: 11.5px; padding: 3px 8px 3px 4px; }
+  .prof-lv { font-size: 10px; padding: 2px 5px; }
+  .pill { font-size: 12px; padding: 3px 9px; }
+}
+
+/* 노치 기기에서 좌측 퀵 버튼이 상단 프로필과 겹치지 않도록 */
+.side-left { top: calc(60px + env(safe-area-inset-top, 0px)); }
