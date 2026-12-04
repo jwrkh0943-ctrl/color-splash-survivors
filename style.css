@@ -1817,3 +1817,70 @@ html, body {
   .stage-intro .si-gimmick { font-size: 11.5px; }
   .stage-intro .si-perk { font-size: 10px; }
 }
+
+/* ================= v24: 아르카나 해금 UI ================= */
+.arcana-locked-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.16);
+  flex-wrap: wrap;
+}
+.arcana-locked-row .alr-chip {
+  font-size: 14px;
+  opacity: 0.55;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 2px 6px;
+  filter: grayscale(1);
+}
+.arcana-locked-row .alr-text { font-size: 10.5px; color: #b9c2e8; margin-left: 2px; }
+
+.arcana-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1.5px solid #eef2f7;
+  margin-bottom: 8px;
+}
+.arcana-row.off { background: #f1f5f9; border-color: #e2e8f0; }
+.arcana-row .ar-ico {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  border-radius: 12px;
+  background: #fff;
+  border: 2px solid #e2e8f0;
+}
+.arcana-row.off .ar-ico { filter: grayscale(1); opacity: 0.6; }
+.arcana-row .ar-info { flex: 1; min-width: 0; }
+.arcana-row .ar-info h4 { font-size: 13.5px; color: var(--navy); margin-bottom: 2px; }
+.arcana-row .ar-info p { font-size: 11px; color: #64748b; line-height: 1.35; word-break: keep-all; }
+.arcana-row.off .ar-info h4 { color: #94a3b8; }
+.arcana-row .ar-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin: 5px 0 2px;
+}
+.arcana-row .ar-bar i { display: block; height: 100%; background: linear-gradient(90deg, #a855f7, #ec4899); border-radius: 99px; }
+.arcana-row .ar-info small { font-size: 10px; color: #94a3b8; }
+.arcana-row .ar-tag { color: #10b981; font-size: 16px; font-weight: 900; }
+.arcana-row .ar-buy {
+  flex: 0 0 auto;
+  font-size: 11px;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
+.arcana-row .ar-buy[disabled] { opacity: 0.45; }
