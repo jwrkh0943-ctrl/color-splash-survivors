@@ -1,7 +1,7 @@
-// v23: 실제 악기로 렌더링한 BGM 파일 재생 엔진 (마림바·뮤직박스·플럭·패드·드럼 8곡)
-//  - 이전 버전의 Web Audio 실시간 신스 루프(비프/전자음)는 폐기.
+// v24: 실제 악기로 렌더링한 BGM 파일 재생 엔진 + 손맛 위주 효과음(SFX) 전면 보강
+//  - v23의 Web Audio 실시간 신스 루프(비프/전자음)는 폐기.
 //  - 로비/스테이지별 곡 + 보스전 전용 곡을 크로스페이드로 전환한다.
-//  - 효과음(SFX)은 Web Audio로 즉시 합성해 지연 없이 재생한다.
+//  - SFX는 Web Audio로 즉시 합성: 노이즈 타격음 + 톤 바디 + 벨/팡파르 3레이어.
 window.SoundFX = (() => {
   const MUTE_KEY = 'color_splash_mute';
   let muted = (() => {
@@ -10,16 +10,16 @@ window.SoundFX = (() => {
 
   // ---------------- BGM (파일 재생) ----------------
   const BGM_SRC = {
-    main: 'assets/audio/bgm23_main.mp3',
-    meadow: 'assets/audio/bgm23_meadow.mp3',
-    beach: 'assets/audio/bgm23_beach.mp3',
-    candy: 'assets/audio/bgm23_candy.mp3',
-    cosmos: 'assets/audio/bgm23_cosmos.mp3',
-    snow: 'assets/audio/bgm23_snow.mp3',
-    castle: 'assets/audio/bgm23_castle.mp3',
-    boss: 'assets/audio/bgm23_boss.mp3',
+    main: 'assets/audio/bgm24_main.mp3',
+    meadow: 'assets/audio/bgm24_meadow.mp3',
+    beach: 'assets/audio/bgm24_beach.mp3',
+    candy: 'assets/audio/bgm24_candy.mp3',
+    cosmos: 'assets/audio/bgm24_cosmos.mp3',
+    snow: 'assets/audio/bgm24_snow.mp3',
+    castle: 'assets/audio/bgm24_castle.mp3',
+    boss: 'assets/audio/bgm24_boss.mp3',
   };
-  const BGM_VOL = 0.55;
+  const BGM_VOL = 0.58;
 
   const players = {};
   let trackId = 'main';        // 현재 흐르는 곡
@@ -46,13 +46,12 @@ window.SoundFX = (() => {
     return players[id];
   };
 
+  const targetVolume = () => Math.min(1, BGM_VOL * (feverMode ? 1.16 : 1) * volumeBoost);
+
   const fadeTo = (from, to, ms = 420) => {
     if (fadeTimer) { clearInterval(fadeTimer); fadeTimer = null; }
     const t0 = performance.now();
     const fromVol = from ? from.volume : 0;
-    if (from && from !== to) {
-      // 재생 중이던 곡 정지 예약
-    }
     fadeTimer = setInterval(() => {
       const k = Math.min(1, (performance.now() - t0) / ms);
       if (to) to.volume = Math.min(1, targetVolume() * k);
@@ -67,8 +66,6 @@ window.SoundFX = (() => {
       }
     }, 40);
   };
-
-  const targetVolume = () => Math.min(1, BGM_VOL * (feverMode ? 1.18 : 1) * volumeBoost);
 
   const startPlay = (id) => {
     const p = getPlayer(id);
@@ -136,6 +133,8 @@ window.SoundFX = (() => {
   // ---------------- SFX (Web Audio) ----------------
   let ctx = null;
   let master = null;
+  let noiseBuf = null;
+
   const ensureCtx = () => {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -156,6 +155,19 @@ window.SoundFX = (() => {
     return ctx;
   };
 
+  // 짧은 화이트노이즈 버퍼 (타격음 임팩트용)
+  const getNoise = () => {
+    const c = ensureCtx();
+    if (!c) return null;
+    if (!noiseBuf) {
+      const len = Math.floor(c.sampleRate * 0.6);
+      noiseBuf = c.createBuffer(1, len, c.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    return noiseBuf;
+  };
+
   const tone = (freq, dur, type = 'triangle', vol = 0.14, slideTo = null, delay = 0) => {
     if (muted) return;
     const c = ensureCtx();
@@ -167,7 +179,7 @@ window.SoundFX = (() => {
     osc.frequency.setValueAtTime(freq, now);
     if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + dur);
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(vol, now + 0.008);
+    g.gain.linearRampToValueAtTime(vol, now + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
     osc.connect(g);
     g.connect(master);
@@ -175,7 +187,31 @@ window.SoundFX = (() => {
     osc.stop(now + dur + 0.02);
   };
 
-  const bell = (freq, dur = 0.3, vol = 0.12, delay = 0) => {
+  // 노이즈 임팩트: 밴드패스/하이패스를 훑으며 짧게 터진다
+  const noiseHit = (dur = 0.09, vol = 0.1, f0 = 2200, f1 = 500, q = 1.1, delay = 0) => {
+    if (muted) return;
+    const c = ensureCtx();
+    const buf = getNoise();
+    if (!c || !buf) return;
+    const now = c.currentTime + delay;
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = q;
+    bp.frequency.setValueAtTime(f0, now);
+    bp.frequency.exponentialRampToValueAtTime(Math.max(80, f1), now + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.0006, now + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(master);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+  };
+
+  const bell = (freq, dur = 0.3, vol = 0.12, delay = 0, partials = [1, 2.76, 5.4]) => {
     if (muted) return;
     const c = ensureCtx();
     if (!c) return;
@@ -185,7 +221,7 @@ window.SoundFX = (() => {
     g.gain.linearRampToValueAtTime(vol, now + 0.005);
     g.gain.exponentialRampToValueAtTime(0.0006, now + dur);
     g.connect(master);
-    [1, 2.76, 5.4].forEach((m, i) => {
+    partials.forEach((m, i) => {
       const o = c.createOscillator();
       o.type = 'sine';
       o.frequency.value = freq * m;
@@ -197,6 +233,8 @@ window.SoundFX = (() => {
       o.stop(now + dur + 0.02);
     });
   };
+
+  const semi = (step) => Math.pow(2, Math.max(0, Math.min(18, step || 0)) / 12);
 
   return {
     toggleMute: () => {
@@ -225,35 +263,79 @@ window.SoundFX = (() => {
     debugState: () => ({
       playing,
       track: trackId,
-      wanted: neededTrackId(),
+      wanted: bossMode ? 'boss' : stageTrack,
       boss: bossMode,
       fever: feverMode,
       muted,
       stageTrack,
     }),
+
     // ---- 효과음 ----
-    playBoing: () => tone(260, 0.16, 'sine', 0.16, 540),
-    playPop: () => tone(520, 0.09, 'sine', 0.12, 920),
+    playBoing: () => {
+      tone(260, 0.16, 'sine', 0.17, 560);
+      noiseHit(0.05, 0.05, 1600, 900, 1.4);
+    },
+    playPop: () => {
+      noiseHit(0.045, 0.07, 2800, 1200, 1.2);
+      tone(520, 0.08, 'sine', 0.1, 940);
+    },
     playQuack: () => {
       tone(420, 0.08, 'sawtooth', 0.09, 310);
       tone(450, 0.09, 'sawtooth', 0.09, 290, 0.07);
     },
     playBoom: () => {
-      tone(180, 0.22, 'square', 0.11, 55);
-      tone(90, 0.3, 'sine', 0.12, 40, 0.01);
+      noiseHit(0.22, 0.12, 900, 160, 0.8);
+      tone(150, 0.26, 'sine', 0.16, 46);
+      tone(70, 0.34, 'sine', 0.14, 38, 0.01);
     },
     playGem: () => bell(1320, 0.14, 0.07),
-    // v23: 젬 연쇄 — 많이 먹을수록 반음씩 올라가는 반짝이는 소리
+    // 젬 연쇄 — 많이 먹을수록 반음씩 올라가는 반짝이는 소리
     playGemChain: (n = 0) => {
       const step = Math.min(14, Math.floor((n || 0) / 2));
       bell(1046 * Math.pow(2, step / 12), 0.12, 0.055);
       if (n >= 4) bell(1568 * Math.pow(2, step / 12), 0.1, 0.04, 0.02);
     },
-    // v23: 콤보 — 콤보가 쌓일수록 타격음이 계단식으로 올라간다
+    // v24: 기본 타격음 — 노이즈 임팩트 + 짧은 톤 바디 (콤보가 쌓이면 살짝 올라간다)
+    playHit: (step = 0) => {
+      const k = semi(step);
+      noiseHit(0.055, 0.085, 2600 * k, 900, 1.1);
+      tone(190 * k, 0.075, 'triangle', 0.085, 105);
+    },
+    // v24: 크리티컬 "팡/챙" — 예리한 하이노이즈 + 밝은 벨 + 살짝 내려가는 사인
+    playCrit: (step = 0) => {
+      const k = semi((step || 0) + 3);
+      noiseHit(0.07, 0.12, 6200, 2200, 0.9);
+      bell(1760 * k, 0.2, 0.085, 0, [1, 2.2, 4.1]);
+      tone(880 * k, 0.12, 'square', 0.05, 520);
+      tone(220, 0.09, 'sine', 0.08, 120, 0.005);
+    },
+    // v24: 콤보 — 콤보가 쌓일수록 타격음이 계단식으로 올라간다
     playCombo: (step = 0) => {
       const f = 660 * Math.pow(2, Math.min(15, step) / 12);
       bell(f, 0.1, 0.075);
       tone(f * 0.5, 0.06, 'triangle', 0.05);
+    },
+    // v24: 플레이어 피격 — 낮게 깔리는 둔탁한 노이즈 + 하강 톤 (적 타격음과 구분)
+    playHurt: () => {
+      noiseHit(0.16, 0.13, 700, 180, 0.8);
+      tone(220, 0.2, 'sawtooth', 0.1, 90);
+      tone(110, 0.26, 'sine', 0.09, 55, 0.01);
+    },
+    // v24: 처치 "퐁" — 적이 사라지는 가벼운 소리
+    playKill: (step = 0) => {
+      const k = semi(step);
+      noiseHit(0.05, 0.06, 1800 * k, 600, 1.3);
+      tone(330 * k, 0.1, 'sine', 0.07, 620 * k);
+    },
+    // v24: 묵직한 스윙/충격 (대왕 뿅망치·폭발 범위기)
+    playSwing: () => {
+      noiseHit(0.13, 0.09, 700, 2600, 0.7);
+      tone(120, 0.16, 'sine', 0.09, 60);
+    },
+    playShock: () => {
+      noiseHit(0.16, 0.1, 1600, 300, 0.8);
+      tone(110, 0.2, 'sine', 0.12, 50);
+      tone(55, 0.3, 'sine', 0.1, 35, 0.01);
     },
     playPickup: () => {
       [660, 880, 1180].forEach((f, i) => bell(f, 0.14, 0.08, i * 0.05));
@@ -261,25 +343,30 @@ window.SoundFX = (() => {
     playBoost: () => {
       [440, 660, 880, 1320].forEach((f, i) => tone(f, 0.14, 'square', 0.06, null, i * 0.045));
     },
+    // v24: 레벨업 — 3화음 팡파르 + 반짝이
     playLevelUp: () => {
-      [523, 659, 784, 1046].forEach((f, i) => bell(f, 0.26, 0.1, i * 0.07));
+      [523, 659, 784].forEach((f) => bell(f, 0.3, 0.07));
+      [523, 659, 784, 1046].forEach((f, i) => bell(f, 0.28, 0.1, 0.05 + i * 0.075));
+      noiseHit(0.12, 0.04, 5200, 3200, 1.5, 0.02);
     },
     playEvolve: () => {
-      [587, 740, 880, 1175, 1480].forEach((f, i) => bell(f, 0.34, 0.1, i * 0.065));
+      [587, 740, 880].forEach((f) => bell(f, 0.4, 0.06));
+      [587, 740, 880, 1175, 1480].forEach((f, i) => bell(f, 0.36, 0.1, i * 0.065));
+      noiseHit(0.2, 0.05, 6000, 4000, 1.6);
     },
     playBossWarn: () => {
       [330, 220, 330, 220].forEach((f, i) => tone(f, 0.18, 'sawtooth', 0.11, null, i * 0.16));
+      noiseHit(0.5, 0.05, 400, 120, 0.6);
     },
     playFever: () => {
+      [523, 659, 784].forEach((f) => bell(f, 0.34, 0.06));
       [523, 659, 784, 1046, 1318].forEach((f, i) => bell(f, 0.3, 0.1, i * 0.055));
     },
-    playHit: () => {
-      tone(160, 0.12, 'sawtooth', 0.11, 80);
-      tone(600, 0.05, 'square', 0.05, 300);
+    // v24: 아르카나 해금 징글
+    playUnlock: () => {
+      bell(784, 0.5, 0.09);
+      [659, 784, 988, 1318].forEach((f, i) => bell(f, 0.4, 0.09, 0.06 + i * 0.09));
+      noiseHit(0.26, 0.045, 6800, 4200, 1.7, 0.05);
     },
   };
-
-  function neededTrackId() {
-    return bossMode ? 'boss' : stageTrack;
-  }
 })();

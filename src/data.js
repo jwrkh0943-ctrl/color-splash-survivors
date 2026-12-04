@@ -514,6 +514,8 @@ window.GameData = (() => {
   const nextTier = (sec) => TIERS.find((t) => sec < t.min) || null;
 
   // 아르카나: 판의 규칙을 바꾸는 변주 카드 (용/드래곤 테마 없음)
+  // v24: 해금 시스템 — 처음엔 3종만 열려 있고, 조건을 달성하거나 코인으로 즉시 해금한다.
+  //  unlock: { type: 'start' | 'kills' | 'stageClear' | 'boss' | 'combo' | 'endless', target, coins }
   const ARCANA = [
     {
       id: 'burst',
@@ -523,6 +525,7 @@ window.GameData = (() => {
       desc: '적을 처치할 때마다 45% 확률로 주변에 물감이 터져 120 범위 피해!',
       desc_en: '45% chance on kill to burst paint for damage in a 120 radius!',
       color: 0xff7a00,
+      unlock: { type: 'start' },
     },
     {
       id: 'tempo',
@@ -532,15 +535,7 @@ window.GameData = (() => {
       desc: '빠르게 움직일수록 공격 속도가 올라가요 (최대 +55%)!',
       desc_en: 'The faster you move, the faster you attack (up to +55%)!',
       color: 0x10d998,
-    },
-    {
-      id: 'split',
-      icon: '✂️',
-      name: '분열 투사체',
-      name_en: 'Split Shot',
-      desc: '투사체가 적중하면 35% 확률로 두 갈래로 갈라져요!',
-      desc_en: 'Projectiles have a 35% chance to split in two on hit!',
-      color: 0x38bdf8,
+      unlock: { type: 'start' },
     },
     {
       id: 'fever',
@@ -550,15 +545,17 @@ window.GameData = (() => {
       desc: '피버 충전 +60% · 피버 지속시간 +3초!',
       desc_en: 'Fever charge +60% and fever lasts 3s longer!',
       color: 0xff4d8d,
+      unlock: { type: 'start' },
     },
     {
-      id: 'glass',
-      icon: '💎',
-      name: '유리 대포',
-      name_en: 'Glass Cannon',
-      desc: '공격력 +35%지만 최대 체력 -25% (고수용!)',
-      desc_en: 'Attack +35% but max HP -25%. For risk-takers!',
-      color: 0xa855f7,
+      id: 'split',
+      icon: '✂️',
+      name: '분열 투사체',
+      name_en: 'Split Shot',
+      desc: '투사체가 적중하면 35% 확률로 두 갈래로 갈라져요!',
+      desc_en: 'Projectiles have a 35% chance to split in two on hit!',
+      color: 0x38bdf8,
+      unlock: { type: 'kills', target: 300, coins: 1800 },
     },
     {
       id: 'magnet',
@@ -568,6 +565,7 @@ window.GameData = (() => {
       desc: '보석 흡수 범위 +90% · 보석 경험치 +50%!',
       desc_en: 'Gem pickup range +90% and gem XP +50%!',
       color: 0x00b4ff,
+      unlock: { type: 'stageClear', target: 1, coins: 2600 },
     },
     {
       id: 'thorn',
@@ -577,6 +575,7 @@ window.GameData = (() => {
       desc: '피격 시 주변 150 범위에 반격 물감 폭발이 터져요!',
       desc_en: 'When hit, a counter paint burst explodes around you (150 radius)!',
       color: 0x10d998,
+      unlock: { type: 'boss', target: 1, coins: 3200 },
     },
     {
       id: 'echo',
@@ -586,8 +585,43 @@ window.GameData = (() => {
       desc: '모든 무기가 25% 확률로 한 번 더 발동해요!',
       desc_en: 'Every weapon has a 25% chance to fire twice!',
       color: 0xc084fc,
+      unlock: { type: 'combo', target: 50, coins: 4500 },
+    },
+    {
+      id: 'glass',
+      icon: '💎',
+      name: '유리 대포',
+      name_en: 'Glass Cannon',
+      desc: '공격력 +35%지만 최대 체력 -25% (고수용!)',
+      desc_en: 'Attack +35% but max HP -25%. For risk-takers!',
+      color: 0xa855f7,
+      unlock: { type: 'endless', coins: 6000 },
     },
   ];
+
+  // v24: 아르카나 해금 — 처음부터 열려 있는 카드
+  const ARCANA_STARTERS = ARCANA.filter((a) => a.unlock && a.unlock.type === 'start').map((a) => a.id);
+
+  // 해금 조건의 현재 진행도 (cur / target)
+  const arcanaProgress = (a, save) => {
+    const u = (a && a.unlock) || { type: 'start' };
+    if (u.type === 'start') return { cur: 1, target: 1 };
+    if (u.type === 'kills') return { cur: Math.min(u.target, save.totalKills || 0), target: u.target };
+    if (u.type === 'stageClear') return { cur: Math.min(u.target, save.stageClears || 0), target: u.target };
+    if (u.type === 'boss') return { cur: Math.min(u.target, save.totalBossKills || 0), target: u.target };
+    if (u.type === 'combo') return { cur: Math.min(u.target, save.bestCombo || 0), target: u.target };
+    if (u.type === 'endless') return { cur: save.endlessUnlocked ? 1 : 0, target: 1 };
+    return { cur: 0, target: 1 };
+  };
+
+  const arcanaUnlocked = (a, save) => {
+    const list = Array.isArray(save.arcanaUnlocked) ? save.arcanaUnlocked : ARCANA_STARTERS;
+    if (list.includes(a.id)) return true;
+    const u = a.unlock || {};
+    if (u.type === 'start') return true;
+    const p = arcanaProgress(a, save);
+    return p.cur >= p.target && p.target > 0;
+  };
 
   // 영구 성장 연구소 10종
   const UPGRADES = [
@@ -773,6 +807,8 @@ window.GameData = (() => {
     discoveredMobs: [],
     discoveredWeapons: ['hammer'],
     discoveredArcanas: [],
+    // v24: 해금된 아르카나 (처음엔 3종)
+    arcanaUnlocked: ['burst', 'tempo', 'fever'],
     starterClaimed: false,
     dailyClaimed: false,
     dailyDoneDate: '',
@@ -795,6 +831,17 @@ window.GameData = (() => {
     } catch {
       save = { ...DEFAULT_SAVE };
     }
+    // v24: 아르카나 해금 목록 마이그레이션 (기본 3종은 항상 포함)
+    if (!Array.isArray(save.arcanaUnlocked)) save.arcanaUnlocked = ARCANA_STARTERS.slice();
+    ARCANA_STARTERS.forEach((id) => { if (!save.arcanaUnlocked.includes(id)) save.arcanaUnlocked.push(id); });
+    // 이미 조건을 달성한 카드는 첫 실행 시 함께 열어 준다
+    ARCANA.forEach((a) => {
+      if (save.arcanaUnlocked.includes(a.id)) return;
+      const u = a.unlock || {};
+      if (u.type === 'start') return;
+      const p = arcanaProgress(a, save);
+      if (p.target > 0 && p.cur >= p.target) save.arcanaUnlocked.push(a.id);
+    });
     return save;
   };
 
@@ -824,7 +871,7 @@ window.GameData = (() => {
       if (!save.unlocked.length) save.unlocked = ['pipi'];
       if (!save.heroLevels || typeof save.heroLevels !== 'object') save.heroLevels = { ...DEFAULT_SAVE.heroLevels };
       if (!save.upgrades || typeof save.upgrades !== 'object') save.upgrades = { ...DEFAULT_SAVE.upgrades };
-      ['questClaims', 'secretsUnlocked', 'discoveredMobs', 'discoveredWeapons', 'discoveredArcanas', 'unlockedStages', 'passClaims', 'trialPacks'].forEach((k) => {
+      ['questClaims', 'secretsUnlocked', 'discoveredMobs', 'discoveredWeapons', 'discoveredArcanas', 'unlockedStages', 'passClaims', 'trialPacks', 'arcanaUnlocked'].forEach((k) => {
         if (!Array.isArray(save[k])) save[k] = [];
       });
       if (!save.unlockedStages.includes('meadow')) save.unlockedStages.unshift('meadow');
@@ -849,6 +896,9 @@ window.GameData = (() => {
     QUESTS,
     SECRETS,
     ARCANA,
+    ARCANA_STARTERS,
+    arcanaProgress,
+    arcanaUnlocked,
     UPGRADES,
     HYPER,
     TIERS,
