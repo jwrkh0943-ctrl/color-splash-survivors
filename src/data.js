@@ -363,6 +363,12 @@ window.GameData = (() => {
       unlockText: '기본 해금',
       unlockText_en: 'Starter stage',
       skipGems: 0,
+      gimmick: 'wind',
+      gimmickName: '솔솔 바람길',
+      gimmickName_en: 'Breezy Trail',
+      gimmickDesc: '가끔 초원 바람이 불어요. 바람을 등지고 달리면 물감이 크게 퍼져요!',
+      gimmickDesc_en: 'Now and then a meadow gust blows. Run with it and your paint spreads wide!',
+      clearTime: 120,
     },
     {
       id: 'beach',
@@ -382,6 +388,12 @@ window.GameData = (() => {
       unlockText: '최고 색칠 15% 달성',
       unlockText_en: 'Reach 15% best paint',
       skipGems: 80,
+      gimmick: 'wave',
+      gimmickName: '밀려오는 파도',
+      gimmickName_en: 'Rolling Waves',
+      gimmickDesc: '파도가 훕 밀려오면 휩쓸려요. 거품을 터뜨리면 물감이 팡!',
+      gimmickDesc_en: 'Waves surge across the sand. Pop the foam and paint bursts out!',
+      clearTime: 120,
     },
     {
       id: 'candy',
@@ -401,6 +413,12 @@ window.GameData = (() => {
       unlockText: '보스 누적 2회 처치',
       unlockText_en: 'Defeat 2 bosses in total',
       skipGems: 150,
+      gimmick: 'jelly',
+      gimmickName: '젤리 트램폴린',
+      gimmickName_en: 'Jelly Trampoline',
+      gimmickDesc: '젤리 발판을 밟으면 통통 튀어오르며 주변이 색칠돼요!',
+      gimmickDesc_en: 'Step on a jelly pad to bounce high and paint around you!',
+      clearTime: 120,
     },
     {
       id: 'cosmos',
@@ -420,6 +438,12 @@ window.GameData = (() => {
       unlockText: '캔디 왕국 90초 생존',
       unlockText_en: 'Survive 90s in Candy Kingdom',
       skipGems: 250,
+      gimmick: 'portal',
+      gimmickName: '워프 게이트',
+      gimmickName_en: 'Warp Gate',
+      gimmickDesc: '보랏빛 게이트에 들어가면 반대편 게이트로 순간이동해요!',
+      gimmickDesc_en: 'Step into a violet gate and warp to its twin across the map!',
+      clearTime: 120,
     },
     {
       id: 'snow',
@@ -439,6 +463,12 @@ window.GameData = (() => {
       unlockText: '보스 누적 4회 처치',
       unlockText_en: 'Defeat 4 bosses in total',
       skipGems: 350,
+      gimmick: 'ice',
+      gimmickName: '미끄러운 빙판',
+      gimmickName_en: 'Slippery Ice',
+      gimmickDesc: '빙판 위에서는 빨라지지만 방향 전환이 미끄덩 미끄러져요!',
+      gimmickDesc_en: 'On ice you go faster, but turning slides out of control!',
+      clearTime: 120,
     },
     {
       id: 'castle',
@@ -458,8 +488,30 @@ window.GameData = (() => {
       unlockText: '최고 색칠 30% 달성',
       unlockText_en: 'Reach 30% best paint',
       skipGems: 480,
+      gimmick: 'rune',
+      gimmickName: '마법 룬진',
+      gimmickName_en: 'Magic Rune Ring',
+      gimmickDesc: '룬 원 안에 서 있으면 공격력과 색칠이 강해져요!',
+      gimmickDesc_en: 'Stand inside a rune ring to boost attack and paint!',
+      clearTime: 120,
     },
   ];
+
+  // v23: 생존 시간 기반 티어 랭크 (브론즈~마스터) — 엔드게임 반복 동기
+  const TIERS = [
+    { id: 'bronze', name: '브론즈', name_en: 'Bronze', icon: '🥉', min: 20, color: '#c2703a' },
+    { id: 'silver', name: '실버', name_en: 'Silver', icon: '🥈', min: 45, color: '#9aa7b8' },
+    { id: 'gold', name: '골드', name_en: 'Gold', icon: '🥇', min: 75, color: '#f0b429' },
+    { id: 'platinum', name: '플래티넘', name_en: 'Platinum', icon: '💠', min: 110, color: '#2dd4bf' },
+    { id: 'diamond', name: '다이아', name_en: 'Diamond', icon: '💎', min: 150, color: '#3b82f6' },
+    { id: 'master', name: '마스터', name_en: 'Master', icon: '👑', min: 210, color: '#e879f9' },
+  ];
+  const tierFor = (sec) => {
+    let out = null;
+    TIERS.forEach((t) => { if (sec >= t.min) out = t; });
+    return out;
+  };
+  const nextTier = (sec) => TIERS.find((t) => sec < t.min) || null;
 
   // 아르카나: 판의 규칙을 바꾸는 변주 카드 (용/드래곤 테마 없음)
   const ARCANA = [
@@ -725,6 +777,12 @@ window.GameData = (() => {
     dailyClaimed: false,
     dailyDoneDate: '',
     trialPacks: [],
+    // v23: 무한 모드 · 티어
+    endlessUnlocked: false,
+    endlessMode: false,
+    endlessBest: 0,
+    stageClears: 0,
+    bestCombo: 0,
   };
 
   const KEY = 'color_splash_save_v3';
@@ -793,6 +851,9 @@ window.GameData = (() => {
     ARCANA,
     UPGRADES,
     HYPER,
+    TIERS,
+    tierFor,
+    nextTier,
     DAILY_CHALLENGES,
     dateKey,
     getDailyChallenge,
