@@ -163,7 +163,7 @@
       tierPill.className = `tier-pill${tr ? ' on' : ''}`;
       tierPill.innerHTML = tr
         ? `${tr.icon} <b>${L(tr)}</b><small>${nx ? t('tier.toNext', { n: nx.min - best }) : t('tier.max')}</small>`
-        : `<span class="dim">${t('tier.none')}</span><small>${t('tier.toNext', { n: 20 - best })}</small>`;
+        : `<span class="dim">${t('tier.next', { name: L(TIERS[0]), n: Math.max(1, TIERS[0].min - best) })}</span>`;
       tierPill.title = t('tier.best', { t: fmtTime(best) });
     }
     const endlessChip = $('endless-chip');
@@ -2588,7 +2588,7 @@
       if (fx) fx.clear();
 
       // ---- 솔솔 바람길 (초원)
-      if (gm.id === 'wind') {
+      if (gm.id === 'meadow') {
         if (gm.phase === 'idle' && this.elapsed >= gm.nextAt) {
           gm.phase = 'warn';
           gm.t = 0.9;
@@ -2614,7 +2614,7 @@
       }
 
       // ---- 밀려오는 파도 (해변)
-      if (gm.id === 'wave') {
+      if (gm.id === 'beach') {
         if (!gm.wave && this.elapsed >= gm.nextAt) {
           const ang = Math.random() * Math.PI * 2;
           gm.wave = { ang, prog: 0, sx: p.x - Math.cos(ang) * 760, sy: p.y - Math.sin(ang) * 760 };
@@ -2634,12 +2634,22 @@
           const side = Math.abs(dx * nxv + dy * nyv);
           if (fx) {
             for (let s = -7; s <= 7; s++) {
-              const bx = front.x + nxv * s * 90;
-              const by = front.y + nyv * s * 90;
-              fx.fillStyle(0xffffff, 0.42);
-              fx.fillCircle(bx, by, 26 + Math.sin(time * 0.006 + s) * 7);
-              fx.fillStyle(0x7dd3fc, 0.28);
-              fx.fillCircle(bx, by, 46);
+              const bx = front.x + nxv * s * 88;
+              const by = front.y + nyv * s * 88;
+              const wob = Math.sin(time * 0.007 + s * 0.9) * 9;
+              fx.fillStyle(0x9be7ff, 0.42);
+              fx.fillCircle(bx, by, 52 + wob);
+              fx.fillStyle(0xffffff, 0.72);
+              fx.fillCircle(bx, by, 30 + wob * 0.6);
+              fx.fillStyle(0xffffff, 0.9);
+              fx.fillCircle(bx - nxv * 12, by - nyv * 12, 12);
+            }
+            // 파도가 지나간 자리는 물감이 번진다
+            if (Math.floor(w.prog / 90) !== Math.floor((w.prog - dt * 620) / 90)) {
+              for (let s = -2; s <= 2; s++) {
+                this.stampSplash(front.x + nxv * s * 150 + (Math.random() - 0.5) * 40,
+                  front.y + nyv * s * 150 + (Math.random() - 0.5) * 40, 120, 0x7dd3fc);
+              }
             }
           }
           if (Math.abs(along) < 60 && side < 760) {
@@ -2784,15 +2794,26 @@
       const p = this.player;
       const c = Math.cos(ang);
       const s = Math.sin(ang);
+      // 바람이 부는 방향으로 흰색 물결 화살표 3개를 크게 그린다
       for (let k = -1; k <= 1; k++) {
-        const ox = p.x - c * 120 + -s * k * 90;
-        const oy = p.y - s * 120 + c * k * 90;
-        g.lineStyle(9, 0x10d998, 0.5 * alpha);
-        g.beginPath();
-        g.moveTo(ox - c * 40 - s * 22, oy - s * 40 + c * 22);
-        g.lineTo(ox + c * 40, oy + s * 40);
-        g.lineTo(ox - c * 40 + s * 22, oy - s * 40 - c * 22);
-        g.strokePath();
+        for (let row = 0; row < 3; row++) {
+          const back = 60 + row * 74;
+          const ox = p.x - c * back + -s * k * 74;
+          const oy = p.y - s * back + c * k * 74;
+          const a = alpha * (0.9 - row * 0.22);
+          g.fillStyle(0xffffff, a);
+          g.fillTriangle(
+            ox + c * 34, oy + s * 34,
+            ox - c * 18 - s * 26, oy - s * 18 + c * 26,
+            ox - c * 18 + s * 26, oy - s * 18 - c * 26
+          );
+          g.lineStyle(3, 0x0d9488, a * 0.9);
+          g.strokeTriangle(
+            ox + c * 34, oy + s * 34,
+            ox - c * 18 - s * 26, oy - s * 18 + c * 26,
+            ox - c * 18 + s * 26, oy - s * 18 - c * 26
+          );
+        }
       }
     }
 
@@ -2816,8 +2837,8 @@
 
       // v23: 겹친 레벨업 카드를 순서대로 이어서 띄운다
       if (!this.paused && this.pendingLevelUps > 0 && $('levelup-modal').classList.contains('hidden')) {
-        this.pendingLevelUps -= 1;
         this.openLevelUp();
+        this.pendingLevelUps -= 1;
         return;
       }
 
@@ -4360,6 +4381,9 @@
       renderLobby();
     });
   };
+
+  // QA·디버그용 핸들 (게임 진행에는 영향 없음)
+  window.__csDebug = { scene: () => activeScene, game: () => game };
 
   renderLobby();
   applyStaticText();
