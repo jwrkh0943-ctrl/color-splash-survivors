@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=24" />
+  <link rel="stylesheet" href="style.css?v=25" />
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
 </head>
 <body>
@@ -26,10 +26,10 @@
       <div class="intro-vignette"></div>
       <div class="intro-top">
         <button class="lang-toggle" id="btn-intro-lang" data-i18n="intro.lang">EN</button>
-        <span class="ver-badge" data-i18n="intro.badge">GRAND EDITION v24.0</span>
+        <span class="ver-badge" data-i18n="intro.badge">GRAND EDITION v25.0</span>
       </div>
       <div class="intro-logo-wrap">
-        <div class="logo-sub" data-i18n="intro.sub">🌈 타격감 풀업 · 아르카나 해금 · 환경 기믹 6종!</div>
+        <div class="logo-sub" data-i18n="intro.sub">🌈 부숴먹는 필드 오브젝트 · 잭팟 상자 · 대시 손맛!</div>
         <h1 class="logo-main">COLOR<br/>SPLASH</h1>
         <div class="logo-tag">SURVIVORS</div>
       </div>
@@ -165,6 +165,14 @@
         <div class="hud-equip" id="hud-equip"></div>
       </div>
 
+      <!-- v25: 회피 대시 버튼 (모바일 우하단) -->
+      <button class="dash-btn" id="btn-dash" aria-label="Dash">
+        <span class="dash-ico">💨</span>
+        <span class="dash-label" data-i18n="dash.label">대시</span>
+        <span class="dash-fill" id="dash-fill"></span>
+        <span class="dash-cd" id="dash-cd">READY</span>
+      </button>
+
       <div class="boss-bar hidden" id="hud-boss-bar">
         <div class="boss-title" id="hud-boss-title">👑 거대 왕관 먹물 대왕</div>
         <div class="boss-hp-bg"><div class="boss-hp-fill" id="hud-boss-fill"></div></div>
@@ -215,7 +223,8 @@
       <div class="modal-card modal-levelup">
         <div class="modal-ribbon" data-i18n="levelup.ribbon">✨ LEVEL UP! ✨</div>
         <p class="modal-sub" data-i18n="levelup.sub">하나를 고르세요</p>
-        <div class="choice-list" id="levelup-choices"></div>
+        <div class="choice-list lv-list" id="levelup-choices"></div>
+        <p class="lv-hint" id="levelup-hint" data-i18n="lvui.hint">카드를 읽고 고르세요 · 1 / 2 / 3 키</p>
       </div>
     </div>
 
@@ -240,6 +249,8 @@
       <div class="modal-card modal-chest">
         <div class="chest-emoji">🎁</div>
         <h2 class="chest-title" data-i18n="chest.title">황금 보물상자!</h2>
+        <div class="chest-tier hidden" id="chest-tier"><b>대박!</b><span>3연속 강화</span></div>
+        <div class="chest-reel hidden" id="chest-reel"><i>🍀</i><i>🎁</i><i>🌟</i></div>
         <div id="chest-rewards" class="chest-rewards"></div>
         <button class="btn-cartoon btn-pink" id="btn-chest-ok" style="width:100%;" data-i18n="chest.takeAll">모두 받기</button>
       </div>
@@ -250,6 +261,7 @@
       <div class="modal-card modal-gameover">
         <h2 id="go-title" class="go-title" data-i18n="go.title">💦 먹물에 퐁당!</h2>
         <div class="go-summary" id="go-summary"></div>
+        <div class="go-quickup" id="go-quickup"></div>
         <div class="go-offer-wrap" id="go-offer-wrap"></div>
         <div class="go-actions">
           <button class="btn-cartoon btn-pink" id="btn-revive" data-i18n="go.revive">💎 10개로 부활</button>
@@ -259,11 +271,11 @@
     </div>
   </div>
 
-  <script src="src/i18n.js?v=24"></script>
-  <script src="src/audio.js?v=24"></script>
-  <script src="src/billing.js?v=24"></script>
-  <script src="src/data.js?v=24"></script>
-  <script src="src/heroArt.js?v=24"></script>
-  <script src="src/game.js?v=24"></script>
+  <script src="src/i18n.js?v=25"></script>
+  <script src="src/audio.js?v=25"></script>
+  <script src="src/billing.js?v=25"></script>
+  <script src="src/data.js?v=25"></script>
+  <script src="src/heroArt.js?v=25"></script>
+  <script src="src/game.js?v=25"></script>
 </body>
 </html>
