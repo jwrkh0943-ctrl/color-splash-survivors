@@ -1402,7 +1402,7 @@
       this.endless = !!this.save.endlessMode && !!this.save.endlessUnlocked && !this.daily;
       this.lv = 1;
       this.xp = 0;
-      this.nextXp = 20;
+      this.nextXp = 24;
       this.kills = 0;
       this.runGems = 0;
       this.elapsed = 0;
@@ -3483,7 +3483,8 @@
         this._firstNudge = true;
         const need = Math.min(8, Math.max(1, Math.ceil((this.nextXp - this.xp) / Math.max(1, this.xpPerGem))));
         for (let i = 0; i < need; i++) {
-          this.dropGem(this.player.x + (Math.random() - 0.5) * 56, this.player.y + (Math.random() - 0.5) * 56, 'xp');
+          const g = this.dropGem(this.player.x + (Math.random() - 0.5) * 56, this.player.y + (Math.random() - 0.5) * 56, 'xp');
+          if (g) { g.suckAt = this.time.now; g.suckSpeed = 780; }
         }
       }
 
@@ -4668,6 +4669,7 @@
     dropGem(x, y, type) {
       const g = this.gems.create(x, y, type === 'dia' ? 'gem_dia' : 'gem_xp').setDepth(6);
       g.gemType = type;
+      return g;
     }
 
     onCollectGem(player, g) {
