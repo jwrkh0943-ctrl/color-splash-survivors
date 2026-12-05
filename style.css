@@ -1884,3 +1884,354 @@ html, body {
   white-space: nowrap;
 }
 .arcana-row .ar-buy[disabled] { opacity: 0.45; }
+
+/* ============================================================
+   v25 — 레벨업 카드 전면 개편 · 대시 버튼 · 잭팟 상자 · 즉시 강화
+   ============================================================ */
+
+/* --- 1. 레벨업 선택 카드 (가독성 + 고르는 재미) --- */
+.lv-list { gap: 10px; }
+.lv-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 9px 11px 10px;
+  border-radius: 18px;
+  border: 2.5px solid #3b3470;
+  background: linear-gradient(158deg, #272154 0%, #171238 62%, #1d1746 100%);
+  box-shadow: 0 4px 0 #0b0920, inset 0 1px 0 rgba(255,255,255,0.09);
+  overflow: hidden;
+  color: #fff;
+  -webkit-tap-highlight-color: transparent;
+}
+.lv-card:active { transform: translateY(2px); box-shadow: 0 2px 0 #0b0920; }
+
+/* 추천 카드: 금색 글로우 */
+.lv-card.reco {
+  border-color: #ffd400;
+  box-shadow: 0 0 0 2px rgba(255,212,0,0.55), 0 0 22px rgba(255,212,0,0.4), 0 4px 0 #0b0920;
+  animation: recoPulse 1.25s ease-in-out infinite alternate;
+}
+@keyframes recoPulse {
+  from { box-shadow: 0 0 0 2px rgba(255,212,0,0.45), 0 0 14px rgba(255,212,0,0.28), 0 4px 0 #0b0920; }
+  to { box-shadow: 0 0 0 3px rgba(255,212,0,0.85), 0 0 30px rgba(255,212,0,0.55), 0 4px 0 #0b0920; }
+}
+
+/* 진화 카드: 무지개 테두리 */
+.lv-card.evo {
+  border: 3px solid transparent;
+  background:
+    linear-gradient(158deg, #2b2258 0%, #1a1440 100%) padding-box,
+    linear-gradient(115deg, #ff4d8d, #ffd400, #10d998, #38bdf8, #a855f7, #ff4d8d) border-box;
+  animation: evoGlow 1.6s ease-in-out infinite alternate;
+}
+@keyframes evoGlow {
+  from { box-shadow: 0 0 12px rgba(255,212,0,0.35), 0 4px 0 #0b0920; }
+  to { box-shadow: 0 0 30px rgba(255,120,220,0.6), 0 4px 0 #0b0920; }
+}
+
+/* 카드 종류별 아이콘 타일 색 */
+.lv-card .lv-ico {
+  display: flex; align-items: center; justify-content: center;
+  width: 54px; height: 54px; flex: 0 0 54px;
+  border-radius: 16px;
+  font-size: 30px; line-height: 1;
+  background: linear-gradient(160deg, #4a3f8f, #2a2258);
+  border: 2px solid rgba(255,255,255,0.22);
+  box-shadow: inset 0 2px 8px rgba(255,255,255,0.18), 0 2px 6px rgba(0,0,0,0.35);
+}
+.lv-card.kind-weapon .lv-ico { background: linear-gradient(160deg, #ff7ab0, #c2185b); }
+.lv-card.kind-passive .lv-ico { background: linear-gradient(160deg, #6ee7b7, #0f9b7a); }
+.lv-card.kind-evolve .lv-ico { background: linear-gradient(160deg, #ffe066, #f59e0b); }
+.lv-card.kind-heal .lv-ico { background: linear-gradient(160deg, #fda4af, #e11d48); }
+
+.lv-card .lv-main { display: flex; align-items: flex-start; gap: 10px; }
+
+.lv-name {
+  display: block;
+  font-size: 17px;
+  line-height: 1.18;
+  color: #ffffff;
+  letter-spacing: -0.2px;
+  text-shadow: 0 1px 0 rgba(0,0,0,0.5);
+}
+.lv-kind { display: block; font-size: 10px; color: #a5b4fc; margin: 1px 0 5px; letter-spacing: 0.2px; }
+
+.lv-stats { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.lv-stat { font-size: 12.5px; color: #cbd5e1; white-space: nowrap; }
+.lv-stat i { font-style: normal; color: #94a3b8; font-size: 11px; margin-right: 3px; }
+.lv-stat s { text-decoration: none; color: #8b93b5; font-size: 11.5px; }
+.lv-stat b { color: #64748b; font-weight: 400; margin: 0 2px; font-size: 11px; }
+.lv-stat em { font-style: normal; color: #ffd400; font-size: 15.5px; font-weight: 900; text-shadow: 0 0 10px rgba(255,212,0,0.45); }
+.lv-stat u { text-decoration: none; color: #4ade80; font-size: 10.5px; font-weight: 900; margin-left: 3px; }
+.lv-stat .up { color: #4ade80; font-weight: 900; font-size: 13px; }
+.lv-stat.evo-line { color: #ffe066; font-size: 12px; }
+.lv-stat.desc { color: #b9c2e8; font-size: 11px; white-space: normal; line-height: 1.35; }
+
+/* 짝꿍 · 진화 힌트 */
+.lv-pair {
+  display: flex; align-items: center; gap: 5px;
+  margin-top: 6px; padding: 3px 7px;
+  border-radius: 9px;
+  background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.14);
+  font-size: 10.5px; color: #c7d2fe;
+  line-height: 1.3;
+  word-break: keep-all;
+}
+.lv-pair .lp-evo { color: #ffe066; }
+.lv-pair.ok { background: rgba(16,185,129,0.18); border-color: rgba(16,217,152,0.6); color: #a7f3d0; }
+.lv-pair .lp-chk { margin-left: auto; color: #4ade80; font-weight: 900; white-space: nowrap; }
+.lv-pair.miss { color: #9aa4c4; }
+.lv-pair.miss .lp-evo { color: #c7d2fe; }
+
+/* 상단 배지 */
+.lv-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; min-height: 0; }
+.lv-badge {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px 7px; border-radius: 999px;
+  font-size: 10px; line-height: 1.5; font-weight: 900;
+  letter-spacing: 0.2px;
+  border: 1.5px solid transparent;
+  white-space: nowrap;
+}
+.lv-badge.b-new { background: #22c55e; color: #052e16; }
+.lv-badge.b-lv { background: #7c3aed; color: #fff; }
+.lv-badge.b-evo { background: linear-gradient(90deg, #ffd400, #ff8a00); color: #3b1d00; box-shadow: 0 0 10px rgba(255,190,0,0.6); }
+.lv-badge.b-soon { background: #ff4d8d; color: #fff; animation: soonBlink 0.9s ease-in-out infinite alternate; }
+@keyframes soonBlink { from { opacity: 0.75; } to { opacity: 1; } }
+.lv-badge.b-reco { background: #ffd400; color: #3b2d00; }
+
+/* 키보드 힌트 (1/2/3) */
+.lv-key {
+  position: absolute; top: 8px; right: 9px;
+  width: 18px; height: 18px; border-radius: 6px;
+  background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25);
+  color: #cbd5e1; font-size: 10px; line-height: 16px; text-align: center;
+}
+@media (hover: none) { .lv-key { display: none; } }
+.lv-hint { text-align: center; margin: 10px 0 0; font-size: 10.5px; color: #94a3b8; }
+
+/* 등장 · 선택 연출 */
+@keyframes lvPop {
+  0% { opacity: 0; transform: translateY(15px) scale(0.9); }
+  62% { opacity: 1; transform: translateY(-3px) scale(1.025); }
+  100% { opacity: 1; transform: none; }
+}
+.lv-card.card-in { animation: lvPop 0.32s cubic-bezier(0.22, 1.5, 0.45, 1) both; }
+@keyframes pickPunch {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.05); }
+  100% { transform: scale(1.01); }
+}
+.lv-card.picked {
+  animation: pickPunch 0.28s ease-out;
+  border-color: #ffd400 !important;
+  box-shadow: 0 0 0 4px rgba(255,212,0,0.75), 0 0 34px rgba(255,212,0,0.7) !important;
+}
+.lv-card.dim { opacity: 0.35; filter: grayscale(0.5); }
+.lv-pickmark {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(20,16,50,0.55);
+  color: #ffd400; font-size: 22px; font-weight: 900;
+  text-shadow: 0 2px 0 #1e1b4b;
+  animation: lvPop 0.18s ease-out both;
+}
+.lv-list.picked-all .lv-card:not(.picked) { opacity: 0.25; }
+
+/* --- 2. 대시 버튼 --- */
+.dash-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 108px;
+  width: 66px; height: 66px;
+  border-radius: 50%;
+  border: 3px solid var(--navy);
+  background: radial-gradient(circle at 34% 28%, #fff8cc 0%, #ffd400 46%, #f59e0b 100%);
+  box-shadow: 0 4px 0 var(--navy), inset 0 2px 6px rgba(255,255,255,0.6);
+  pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0;
+  font-family: inherit;
+  cursor: pointer;
+  z-index: 22;
+  transition: transform 0.08s ease, filter 0.15s ease;
+}
+.dash-btn:active { transform: translateY(2px) scale(0.97); box-shadow: 0 2px 0 var(--navy); }
+.dash-btn .dash-ico { font-size: 24px; line-height: 1; }
+.dash-btn .dash-label { font-size: 9.5px; color: #6b4400; font-weight: 900; letter-spacing: 0.5px; }
+.dash-btn .dash-cd {
+  position: absolute; inset: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(14,11,36,0.74);
+  color: #ffffff; font-size: 15px;
+  opacity: 0; transition: opacity 0.12s ease;
+}
+.dash-btn .dash-fill {
+  position: absolute; left: 6px; right: 6px; bottom: 7px;
+  height: 4px; border-radius: 99px;
+  background: rgba(30,27,75,0.35);
+  overflow: hidden;
+}
+.dash-btn .dash-fill::after {
+  content: ''; display: block; height: 100%; width: var(--p, 100%);
+  background: #ffffff; border-radius: 99px;
+  transition: width 0.1s linear;
+}
+.dash-btn.cooling { filter: saturate(0.35) brightness(0.9); }
+.dash-btn.cooling .dash-cd { opacity: 1; }
+.dash-btn.ready .dash-fill { display: none; }
+.dash-btn.ready { animation: dashReady 1.8s ease-in-out infinite; }
+@keyframes dashReady {
+  0%, 100% { box-shadow: 0 4px 0 var(--navy), 0 0 0 rgba(255,212,0,0); }
+  50% { box-shadow: 0 4px 0 var(--navy), 0 0 16px rgba(255,212,0,0.75); }
+}
+.dash-btn.hidden-fight { display: none; }
+
+/* --- 3. 보물상자 잭팟 연출 --- */
+.chest-tier { margin: 0 0 10px; }
+.chest-tier b {
+  display: block; font-size: 26px; line-height: 1.1;
+  background: linear-gradient(90deg, #f59e0b, #ffd400, #f59e0b);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: tierPop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.chest-tier span { font-size: 12.5px; color: #92400e; font-weight: 700; }
+.chest-tier.mega b { font-size: 30px; }
+.chest-tier.mega { animation: tierShake 0.5s ease-in-out 2; }
+@keyframes tierPop { from { transform: scale(0.4) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes tierShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px) rotate(-1.5deg); }
+  75% { transform: translateX(5px) rotate(1.5deg); }
+}
+.chest-reel { display: flex; justify-content: center; gap: 6px; margin-bottom: 10px; }
+.chest-reel i {
+  width: 46px; height: 46px; border-radius: 12px;
+  background: #1e1b4b; border: 2.5px solid #ffd400;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 24px; font-style: normal;
+  animation: reelSpin 0.18s linear infinite;
+}
+.chest-reel.stop i { animation: none; border-color: #fbbf24; background: #fff7d6; }
+@keyframes reelSpin {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-5px) scale(1.06); }
+  100% { transform: translateY(0); }
+}
+.chest-row {
+  background: #fef9c3;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: #78350f;
+  border: 2px solid #fcd34d;
+  animation: rowIn 0.3s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+.chest-row.big { background: linear-gradient(90deg,#fff3c4,#ffe066); border-color: #f59e0b; }
+@keyframes rowIn { from { opacity: 0; transform: translateY(10px) scale(0.94); } to { opacity: 1; transform: none; } }
+
+/* --- 4. 결과 화면 즉시 영구 강화 --- */
+.go-quickup { margin: 0 0 10px; }
+.go-quickup .gq-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11.5px; color: #64748b; margin-bottom: 6px;
+}
+.go-quickup .gq-head b { color: #b45309; font-size: 12.5px; }
+.go-quickup .gq-list { display: flex; flex-direction: column; gap: 5px; }
+.gq-btn {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; text-align: left;
+  font-family: inherit; cursor: pointer;
+  padding: 8px 10px;
+  border-radius: 13px;
+  border: 2.5px solid var(--navy);
+  background: linear-gradient(180deg, #fffbe6, #fde68a);
+  box-shadow: 0 3px 0 var(--navy);
+  font-size: 12.5px; color: var(--navy);
+}
+.gq-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--navy); }
+.gq-btn:disabled { opacity: 0.45; cursor: default; }
+.gq-btn .gq-ic { font-size: 17px; }
+.gq-btn .gq-txt { flex: 1; min-width: 0; }
+.gq-btn .gq-txt b { display: block; font-size: 12.5px; }
+.gq-btn .gq-txt small { font-size: 10.5px; color: #8a6a1f; }
+.gq-btn .gq-cost { font-weight: 900; font-size: 12px; white-space: nowrap; }
+.gq-bought { font-size: 11.5px; color: #0d9488; font-weight: 700; text-align: center; padding: 6px 0; }
+
+/* --- 5. 필드 오브젝트 힌트 --- */
+.obj-tip {
+  position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%);
+  background: rgba(20,16,50,0.86); color: #fff;
+  border: 2px solid #ffd400; border-radius: 999px;
+  padding: 5px 13px; font-size: 12px; z-index: 43;
+  pointer-events: none;
+  animation: objTip 1.6s ease-out both;
+}
+@keyframes objTip {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.9); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(1); }
+}
+
+/* 좁은 화면 보정 */
+@media (max-width: 380px) {
+  .lv-name { font-size: 15.5px; }
+  .lv-card .lv-ico { width: 48px; height: 48px; flex-basis: 48px; font-size: 26px; border-radius: 14px; }
+  .lv-stat { font-size: 11.5px; }
+  .lv-stat em { font-size: 14px; }
+  .dash-btn { width: 60px; height: 60px; bottom: 100px; }
+}
+
+/* v25.1 결과 화면 즉시 강화 — 3칸 컴팩트 그리드 (로비 버튼이 화면 밖으로 밀리지 않게) */
+.go-quickup .gq-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.go-quickup .gq-btn {
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 7px 3px 8px;
+  text-align: center;
+  background: linear-gradient(180deg, #fffbe6, #fde68a);
+}
+.go-quickup .gq-btn .gq-ic { font-size: 18px; line-height: 1.1; }
+.go-quickup .gq-btn .gq-name {
+  font-size: 10.5px;
+  line-height: 1.2;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.go-quickup .gq-btn .gq-lv { font-size: 9.5px; color: #8a6a1f; line-height: 1.1; }
+.go-quickup .gq-btn .gq-cost { font-size: 11px; font-weight: 900; line-height: 1.2; }
+.go-quickup .gq-head { margin-bottom: 5px; }
+
+/* v25.1 레벨업 카드 레이아웃 보정 — 긴 짝꿍/재료 문구가 카드 밖으로 넘치지 않게 */
+.lv-card .lv-body { flex: 1 1 auto; min-width: 0; display: block; }
+.lv-card .lv-main { width: 100%; }
+.lv-card .lv-name { white-space: normal; word-break: keep-all; }
+.lv-card .lv-pair {
+  flex-wrap: wrap;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.lv-card .lv-pair .lp-chk { margin-left: 0; }
+.lv-card { min-height: 96px; }
+.modal-levelup .modal-card { padding-bottom: 14px; }
+.lv-hint { padding-bottom: 2px; }
+
+/* v25.1 카드가 flex 높이 압박으로 찌그러져 내용이 잘리지 않게 */
+.lv-list > .lv-card { flex: 0 0 auto; }
+.lv-list { align-items: stretch; }
+
+/* v25.1 대시 버튼 쿨타임 가독성 · 캔버스 가장자리 정렬 */
+.dash-btn { right: 18px; }
+.dash-btn.cooling { filter: saturate(0.55) brightness(1.02); }
+.dash-btn .dash-cd { background: rgba(14,11,36,0.52); text-shadow: 0 2px 4px rgba(0,0,0,0.7); }
+.lv-stat i { margin-right: 4px; }
