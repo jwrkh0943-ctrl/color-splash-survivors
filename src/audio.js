@@ -56,7 +56,6 @@ window.SoundFX = (() => {
         a.style.display = 'none';
         document.body.appendChild(a);
       } catch (e) { /* ignore */ }
-      try { a.load(); } catch (e) { /* ignore */ }
       players[id] = a;
     }
     return players[id];
@@ -76,8 +75,8 @@ window.SoundFX = (() => {
         clearInterval(fadeTimer);
         fadeTimer = null;
         if (from && from !== to) {
+          // 위치를 되돌리면 다시 시킹하며 버퍼가 끊기는 경우가 있어 그대로 둔다
           try { from.pause(); } catch (e) { /* ignore */ }
-          from.currentTime = 0;
         }
       }
     }, 40);
@@ -120,7 +119,7 @@ window.SoundFX = (() => {
   const prefetchRest = () => {
     Object.keys(BGM_SRC).forEach((id) => {
       const existing = players[id];
-      if (existing && !existing.paused) return;
+      if (existing && (!existing.paused || existing.networkState === 2)) return;
       const a = getPlayer(id);
       if (!a || a.dataset.failed === '1' || !a.paused) return;
       try { a.preload = 'auto'; a.load(); } catch (e) { /* ignore */ }
@@ -172,8 +171,9 @@ window.SoundFX = (() => {
   const stopMusic = () => {
     playing = false;
     stopped = true;
+    // 위치(재생 시간)는 그대로 두고 멈춘다 — 다시 켜질 때 시킹 없이 바로 이어진다
     Object.values(players).forEach((p) => {
-      try { p.pause(); p.currentTime = 0; } catch (e) { /* ignore */ }
+      try { p.pause(); } catch (e) { /* ignore */ }
     });
     if (fadeTimer) { clearInterval(fadeTimer); fadeTimer = null; }
   };
