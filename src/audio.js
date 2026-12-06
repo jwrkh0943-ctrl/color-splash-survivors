@@ -89,6 +89,10 @@ window.SoundFX = (() => {
       playing = ok;
       blocked = !ok;
       if (ok) { silenced = !!silent; stopped = false; }
+      if (ok && !prefetchScheduled) {
+        prefetchScheduled = true;
+        setTimeout(prefetchRest, 3000);
+      }
       return ok;
     };
     let pr;
@@ -102,6 +106,19 @@ window.SoundFX = (() => {
     if (!p) return;
     p.volume = targetVolume();
     attemptPlay(id, false);
+  };
+
+  // v26: 첫 재생이 성공한 뒤 나머지 곡을 미리 받아 두어 로비→스테이지→보스 전환이 즉시 이어지게 한다.
+  //      (이미 재생 중인 곡은 건드리지 않는다)
+  let prefetchScheduled = false;
+  const prefetchRest = () => {
+    Object.keys(BGM_SRC).forEach((id) => {
+      const existing = players[id];
+      if (existing && !existing.paused) return;
+      const a = getPlayer(id);
+      if (!a || a.dataset.failed === '1' || !a.paused) return;
+      try { a.preload = 'auto'; a.load(); } catch (e) { /* ignore */ }
+    });
   };
 
   // 목표 곡 계산: 보스전 > 스테이지 곡
