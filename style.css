@@ -2235,3 +2235,23 @@ html, body {
 .dash-btn.cooling { filter: saturate(0.55) brightness(1.02); }
 .dash-btn .dash-cd { background: rgba(14,11,36,0.52); text-shadow: 0 2px 4px rgba(0,0,0,0.7); }
 .lv-stat i { margin-right: 4px; }
+
+/* v26: 인트로 우상단 사운드 토글 */
+.intro-sound {
+  border: 2.5px solid #ffd400;
+  border-radius: 999px;
+  background: rgba(23, 18, 58, 0.84);
+  color: #fff8d6;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  padding: 5px 10px 4px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 212, 0, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.18);
+}
+.intro-sound:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 212, 0, 0.35); }
+.intro-sound.off {
+  border-color: #94a3b8;
+  color: #cbd5e1;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.12);
+}
