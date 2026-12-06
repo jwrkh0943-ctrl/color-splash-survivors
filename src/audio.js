@@ -51,6 +51,12 @@ window.SoundFX = (() => {
       a.setAttribute('playsinline', '');
       try { a.playsInline = true; } catch (e) { /* ignore */ }
       a.addEventListener('error', () => { a.dataset.failed = '1'; });
+      // v26: 웹뷰(iOS·안드로이드)에서 미디어가 확실히 로드되도록 DOM에 붙이고 미리 로드를 걸어 둔다.
+      try {
+        a.style.display = 'none';
+        document.body.appendChild(a);
+      } catch (e) { /* ignore */ }
+      try { a.load(); } catch (e) { /* ignore */ }
       players[id] = a;
     }
     return players[id];
