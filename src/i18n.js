@@ -4,7 +4,7 @@ window.I18N = (() => {
 
   const DICT = {
     ko: {
-      'intro.badge': 'GRAND EDITION v25.0',
+      'intro.badge': 'GRAND EDITION v26.0',
       'intro.sub': '💥 필드 오브젝트 · 🎰 잭팟 상자 · 💨 회피 대시!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 화면을 터치하면 메인 BGM과 함께 시작됩니다!',
@@ -50,7 +50,7 @@ window.I18N = (() => {
       'menu.help': '플레이 안내',
       'menu.helpOpen': '보기',
       'menu.helpBody': '이동: 화면을 드래그 · 무기는 자동 발사<br/>대시: Space / Shift · 모바일 우하단 💨 버튼 (짧은 무적 회피)<br/>레벨업: 웃긴 무기·패시브 3개 중 1개 선택<br/>진화: 무기 Lv.5 + 짝꿍 패시브를 보유하면 초월 진화!<br/>필드: 물감 항아리·선물 상자를 부수면 간식·자석·폭탄·코인이 나와요<br/>목표: 먹물을 피해 최대한 오래 살아남고 바닥을 칠하세요',
-      'menu.version': '컬러 스플래시 서바이버 · v25.0 GRAND EDITION',
+      'menu.version': '컬러 스플래시 서바이버 · v26.0 GRAND EDITION',
       'menu.backup': '데이터 백업',
       'menu.backupHint': '내보내기 / 불러오기',
       'backup.desc': '아래 코드를 복사해 두면 기기를 바꾸거나 저장이 지워져도 그대로 복원할 수 있어요.',
@@ -403,7 +403,7 @@ window.I18N = (() => {
     },
 
     en: {
-      'intro.badge': 'GRAND EDITION v25.0',
+      'intro.badge': 'GRAND EDITION v26.0',
       'intro.sub': '💥 Field objects · 🎰 Jackpot chests · 💨 Dash!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 Tap the screen to start with the main theme!',
@@ -449,7 +449,7 @@ window.I18N = (() => {
       'menu.help': 'How to play',
       'menu.helpOpen': 'Show',
       'menu.helpBody': 'Move: drag the screen · Weapons fire automatically<br/>Dash: Space / Shift, or the 💨 button bottom-right on mobile (brief invincibility)<br/>Level up: pick 1 of 3 silly weapons or passives<br/>Evolution: hold Weapon Lv.5 + its partner passive<br/>Field: smash paint jars and gift boxes for snacks, magnets, bombs and coins<br/>Goal: dodge the ink, survive longer and paint the floor',
-      'menu.version': 'Color Splash Survivors · v25.0 GRAND EDITION',
+      'menu.version': 'Color Splash Survivors · v26.0 GRAND EDITION',
       'menu.backup': 'Data backup',
       'menu.backupHint': 'Export / Restore',
       'backup.desc': 'Copy the code below to restore your save after changing devices or clearing storage.',
