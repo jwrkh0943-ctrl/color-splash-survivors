@@ -1,7 +1,11 @@
-// v24: 실제 악기로 렌더링한 BGM 파일 재생 엔진 + 손맛 위주 효과음(SFX) 전면 보강
-//  - v23의 Web Audio 실시간 신스 루프(비프/전자음)는 폐기.
-//  - 로비/스테이지별 곡 + 보스전 전용 곡을 크로스페이드로 전환한다.
-//  - SFX는 Web Audio로 즉시 합성: 노이즈 타격음 + 톤 바디 + 벨/팡파르 3레이어.
+// v26: 오프닝/로비 BGM이 첫 터치에서 반드시 나도록 재생 경로를 다시 짰다.
+//  - v24: 실제 악기로 렌더링한 BGM 파일 재생 엔진 + 손맛 위주 효과음(SFX) 전면 보강.
+//  - 페이지에 들어오는 즉시 메인 BGM 재생을 시도하고, 브라우저·웹뷰가 자동재생을 막으면
+//    같은 곡을 무음(muted) 프리롤로 미리 틀어 두었다가 첫 터치/클릭/키 입력 순간 소리만 올린다.
+//  - iOS 사파리·인앱 웹뷰는 pointerdown에서 play()를 거부하는 경우가 있어
+//    touchstart·touchend·click·keydown까지 함께 잡고, 거부되면 playing 플래그를 되돌려
+//    다음 제스처에서 반드시 다시 시도한다(예전엔 한 번 거부되면 playing=true로 굳어 계속 무음이었다).
+//  - 로비/스테이지별 곡 + 보스전 전용 곡은 크로스페이드로 전환한다.
 window.SoundFX = (() => {
   const MUTE_KEY = 'color_splash_mute';
   let muted = (() => {
@@ -22,14 +26,18 @@ window.SoundFX = (() => {
   const BGM_VOL = 0.58;
 
   const players = {};
-  let trackId = 'main';        // 현재 흐르는 곡
+  let trackId = 'main';        // 현재(또는 마지막으로 시도한) 곡
   let wantedId = 'main';       // 보스/피버 상태를 반영한 목표 곡
   let bossMode = false;
   let feverMode = false;
-  let playing = false;
+  let playing = false;         // 재생 시도가 실제로 성공했는지
+  let blocked = true;          // 자동재생이 막혀 첫 제스처를 기다리는 중
+  let silenced = false;        // 정책 때문에 무음으로만 재생 중 → 첫 제스처에서 소리만 올린다
+  let stopped = false;         // stopBGM()으로 의도적으로 멈춘 상태(게임오버 등)
   let fadeTimer = null;
   let volumeBoost = 1;
   let stageTrack = 'main';
+  let attemptSeq = 0;
 
   const getPlayer = (id) => {
     if (!BGM_SRC[id]) return null;
@@ -38,8 +46,10 @@ window.SoundFX = (() => {
       a.src = BGM_SRC[id];
       a.loop = true;
       a.preload = 'auto';
-      a.volume = 0;
+      a.volume = BGM_VOL;
       a.muted = muted;
+      a.setAttribute('playsinline', '');
+      try { a.playsInline = true; } catch (e) { /* ignore */ }
       a.addEventListener('error', () => { a.dataset.failed = '1'; });
       players[id] = a;
     }
@@ -67,56 +77,70 @@ window.SoundFX = (() => {
     }, 40);
   };
 
-  const startPlay = (id) => {
+  // 재생 시도: 성공하면 playing=true, 거부되면 playing=false로 되돌려 다음 제스처에서 다시 시도한다.
+  // silent=true 는 자동재생 정책을 피하기 위한 무음 프리롤(나중에 소리만 올린다).
+  const attemptPlay = (id, silent) => {
     const p = getPlayer(id);
-    if (!p || p.dataset.failed === '1') return false;
-    p.muted = muted;
-    const pr = p.play();
-    if (pr && pr.catch) pr.catch(() => { /* 자동재생 차단 → 다음 터치에서 재시도 */ });
-    return true;
+    if (!p || p.dataset.failed === '1') return Promise.resolve(false);
+    p.muted = silent ? true : muted;
+    const seq = ++attemptSeq;
+    const settle = (ok) => {
+      if (seq !== attemptSeq) return ok;
+      playing = ok;
+      blocked = !ok;
+      if (ok) { silenced = !!silent; stopped = false; }
+      return ok;
+    };
+    let pr;
+    try { pr = p.play(); } catch (e) { return Promise.resolve(settle(false)); }
+    if (!pr || typeof pr.then !== 'function') return Promise.resolve(settle(!p.paused));
+    return pr.then(() => settle(true)).catch(() => settle(false));
+  };
+
+  const startTrack = (id) => {
+    const p = getPlayer(id);
+    if (!p) return;
+    p.volume = targetVolume();
+    attemptPlay(id, false);
   };
 
   // 목표 곡 계산: 보스전 > 스테이지 곡
   const desiredTrack = () => (bossMode ? 'boss' : (stageTrack || 'main'));
 
   const syncTrack = () => {
+    if (stopped) return;
     wantedId = desiredTrack();
-    if (wantedId === trackId && playing) {
-      const p = players[trackId];
-      if (p) p.volume = targetVolume();
+    const cur = players[trackId];
+    if (wantedId === trackId) {
+      if (cur) {
+        cur.volume = targetVolume();
+        if (cur.paused) attemptPlay(trackId, false);
+      }
       return;
     }
-    if (!playing) {
-      trackId = wantedId;
-      return;
-    }
-    const from = players[trackId];
+    const from = cur || null;
+    const wasPlaying = playing && from && !from.paused;
     const to = getPlayer(wantedId);
-    if (!to) return;
-    if (to.dataset.failed === '1') return;
-    to.volume = 0;
-    to.currentTime = 0;
-    startPlay(wantedId);
-    fadeTo(from, to, 420);
+    if (!to || to.dataset.failed === '1') return;
+    to.volume = wasPlaying ? 0 : targetVolume();
+    try { to.currentTime = 0; } catch (e) { /* ignore */ }
     trackId = wantedId;
+    attemptPlay(wantedId, false).then((ok) => {
+      if (ok && wasPlaying) fadeTo(from, to, 420);
+    });
   };
 
   const playTrack = (id = 'main') => {
     stageTrack = BGM_SRC[id] ? id : 'main';
+    stopped = false;
     if (bossMode) {
       // 보스전 중이면 스테이지 곡만 기억하고 보스 곡 유지
       syncTrack();
       return;
     }
     if (!playing) {
-      playing = true;
-      trackId = stageTrack;
-      const p = getPlayer(trackId);
-      if (p) {
-        p.volume = 0;
-        startPlay(trackId);
-        fadeTo(null, p, 500);
-      }
+      trackId = desiredTrack();
+      startTrack(trackId);
       return;
     }
     syncTrack();
@@ -124,11 +148,60 @@ window.SoundFX = (() => {
 
   const stopMusic = () => {
     playing = false;
+    stopped = true;
     Object.values(players).forEach((p) => {
       try { p.pause(); p.currentTime = 0; } catch (e) { /* ignore */ }
     });
     if (fadeTimer) { clearInterval(fadeTimer); fadeTimer = null; }
   };
+
+  // 첫 제스처 처리: 오디오 컨텍스트 resume → 무음 프리롤된 BGM 소리 올리기 → 막힌 재생 재시도
+  const unlockAudio = () => {
+    const c = ensureCtx();
+    if (c && c.state === 'suspended') {
+      try { c.resume(); } catch (e) { /* ignore */ }
+    }
+    if (stopped) return;
+    if (!playing) {
+      trackId = desiredTrack();
+      const p = getPlayer(trackId);
+      if (!p) return;
+      p.muted = muted;
+      p.volume = targetVolume();
+      attemptPlay(trackId, false).then((ok) => { if (ok) fadeTo(null, p, 260); });
+      return;
+    }
+    const p = players[trackId];
+    if (!p) return;
+    const wasSilent = silenced;
+    if (silenced) { p.muted = muted; silenced = false; }
+    if (p.paused || wasSilent) attemptPlay(trackId, false);
+  };
+
+  // 페이지 진입 즉시 오프닝 BGM 재생 시도 (막히면 무음 프리롤 → 첫 제스처에서 소리 ON)
+  const bootBGM = () => {
+    stopped = false;
+    trackId = desiredTrack();
+    const p = getPlayer(trackId);
+    if (!p) return;
+    p.volume = targetVolume();
+    attemptPlay(trackId, false).then((ok) => {
+      if (ok || muted) return;
+      attemptPlay(trackId, true).then((ok2) => {
+        if (ok2) { const q = players[trackId]; if (q) q.volume = targetVolume(); }
+      });
+    });
+  };
+
+  // 브라우저·웹뷰 자동재생 정책: 화면 어디든 첫 터치/클릭/키 입력에서 바로 소리가 나도록
+  ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'].forEach((ev) => {
+    window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || stopped) return;
+    const p = players[trackId];
+    if (playing && p && p.paused) attemptPlay(trackId, false);
+  });
 
   // ---------------- SFX (Web Audio) ----------------
   let ctx = null;
@@ -236,21 +309,36 @@ window.SoundFX = (() => {
 
   const semi = (step) => Math.pow(2, Math.max(0, Math.min(18, step || 0)) / 12);
 
+  // v26: 페이지 진입 즉시 오프닝 BGM 재생 시도 (정책에 막히면 첫 제스처에서 소리 ON)
+  bootBGM();
+
   return {
     toggleMute: () => {
       muted = !muted;
       try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (e) { /* ignore */ }
       if (master && ctx) master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.02);
       Object.values(players).forEach((p) => { p.muted = muted; });
+      silenced = false;
+      // 소리를 켜는 순간이 곧 사용자 제스처라 여기서 BGM을 확실히 되살린다(게임오버 등으로 멈춘 상태는 제외)
+      if (!muted && !stopped) {
+        if (!playing) {
+          unlockAudio();
+        } else {
+          const p = players[trackId];
+          if (p) { p.volume = targetVolume(); if (p.paused) attemptPlay(trackId, false); }
+        }
+      }
       return muted;
     },
     isMuted: () => muted,
+    // 첫 제스처에서 직접 호출할 수도 있는 공개 핸들
+    unlock: () => unlockAudio(),
     playTrack,
-    startBGM: () => playTrack(stageTrack),
+    startBGM: () => { stopped = false; playTrack(stageTrack); },
     stopBGM: () => stopMusic(),
     setFever: (on) => {
       feverMode = !!on;
-      if (playing && players[trackId]) {
+      if (playing && players[trackId] && !players[trackId].muted) {
         const p = players[trackId];
         p.volume = targetVolume();
       }
@@ -268,6 +356,19 @@ window.SoundFX = (() => {
       fever: feverMode,
       muted,
       stageTrack,
+      blocked,
+      silenced,
+      stopped,
+      ctx: ctx ? ctx.state : 'none',
+      players: Object.keys(players).map((k) => ({
+        id: k,
+        paused: players[k].paused,
+        t: Number(players[k].currentTime.toFixed(2)),
+        vol: Number(players[k].volume.toFixed(2)),
+        muted: players[k].muted,
+        ready: players[k].readyState,
+        failed: players[k].dataset.failed === '1',
+      })),
     }),
 
     // ---- 효과음 ----
