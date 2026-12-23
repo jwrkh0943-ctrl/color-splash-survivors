@@ -513,9 +513,10 @@ window.GameData = (() => {
   };
   const nextTier = (sec) => TIERS.find((t) => sec < t.min) || null;
 
-  // 아르카나: 판의 규칙을 바꾸는 변주 카드 (용/드래곤 테마 없음)
+  // v28: 팔레트 룬(일반) / 먹물 룬(리스크-리턴 변이) — 판의 규칙을 바꾸는 룬 카드 (용/드래곤 테마 없음)
   // v24: 해금 시스템 — 처음엔 3종만 열려 있고, 조건을 달성하거나 코인으로 즉시 해금한다.
-  //  unlock: { type: 'start' | 'kills' | 'stageClear' | 'boss' | 'combo' | 'endless', target, coins }
+  //  unlock: { type: 'start' | 'kills' | 'stageClear' | 'boss' | 'combo' | 'endless' | 'runs' | 'time' | 'evolve', target, coins }
+  //  kind: 'dark' = 먹물 룬 (리스크-리턴), 없음 = 팔레트 룬
   const ARCANA = [
     {
       id: 'burst',
@@ -597,9 +598,75 @@ window.GameData = (() => {
       color: 0xa855f7,
       unlock: { type: 'endless', coins: 6000 },
     },
+    // ---- v28: 신규 팔레트 룬 2종 ----
+    {
+      id: 'crit',
+      icon: '🌟',
+      name: '별빛 붓',
+      name_en: 'Starlight Brush',
+      desc: '치명타 확률 +18% · 치명타 피해 +25%',
+      desc_en: 'Crit chance +18% and crit damage +25%.',
+      color: 0xffd400,
+      unlock: { type: 'evolve', target: 1, coins: 3600 },
+    },
+    {
+      id: 'bloom',
+      icon: '🌸',
+      name: '물감 꽃밭',
+      name_en: 'Paint Bloom',
+      desc: '고리 닫기 폭발 범위 +25% · 피해 +30%',
+      desc_en: 'Loop burst area +25% and damage +30%.',
+      color: 0xf472b6,
+      unlock: { type: 'runs', target: 5, coins: 2200 },
+    },
+    // ---- v28: 먹물 룬 (리스크-리턴 변이) 4종 ----
+    {
+      id: 'rage',
+      kind: 'dark',
+      icon: '🖤',
+      name: '분노의 먹물',
+      name_en: 'Rage Ink',
+      desc: '공격력 +40% · 최대 체력 -20%',
+      desc_en: 'Attack +40% · max HP -20%.',
+      color: 0xef4444,
+      unlock: { type: 'boss', target: 1, coins: 4000 },
+    },
+    {
+      id: 'frenzy',
+      kind: 'dark',
+      icon: '🟣',
+      name: '질주하는 먹물',
+      name_en: 'Rushing Ink',
+      desc: '이동속도 +25% · 받는 피해 +20%',
+      desc_en: 'Move speed +25% · damage taken +20%.',
+      color: 0x8b5cf6,
+      unlock: { type: 'time', target: 120, coins: 4000 },
+    },
+    {
+      id: 'mire',
+      kind: 'dark',
+      icon: '🫧',
+      name: '부식성 먹물',
+      name_en: 'Corrosive Ink',
+      desc: '물감통 지속 +4초 · 연쇄 폭발 범위 +30% · 내 최대 체력 -15%',
+      desc_en: 'Splash can lasts +4s · chain blast area +30% · your max HP -15%.',
+      color: 0x7c3aed,
+      unlock: { type: 'evolve', target: 2, coins: 5200 },
+    },
+    {
+      id: 'avarice',
+      kind: 'dark',
+      icon: '💰',
+      name: '탐욕의 먹물',
+      name_en: 'Greedy Ink',
+      desc: '경험치·코인 +30% · 적 이동속도 +15%',
+      desc_en: 'XP & coins +30% · enemy move speed +15%.',
+      color: 0xeab308,
+      unlock: { type: 'runs', target: 8, coins: 5200 },
+    },
   ];
 
-  // v24: 아르카나 해금 — 처음부터 열려 있는 카드
+  // v24: 룬 해금 — 처음부터 열려 있는 카드
   const ARCANA_STARTERS = ARCANA.filter((a) => a.unlock && a.unlock.type === 'start').map((a) => a.id);
 
   // 해금 조건의 현재 진행도 (cur / target)
@@ -611,6 +678,9 @@ window.GameData = (() => {
     if (u.type === 'boss') return { cur: Math.min(u.target, save.totalBossKills || 0), target: u.target };
     if (u.type === 'combo') return { cur: Math.min(u.target, save.bestCombo || 0), target: u.target };
     if (u.type === 'endless') return { cur: save.endlessUnlocked ? 1 : 0, target: 1 };
+    if (u.type === 'runs') return { cur: Math.min(u.target, save.totalRuns || 0), target: u.target };
+    if (u.type === 'time') return { cur: Math.min(u.target, Math.floor(save.bestTime || 0)), target: u.target };
+    if (u.type === 'evolve') return { cur: Math.min(u.target, save.totalEvolutions || 0), target: u.target };
     return { cur: 0, target: 1 };
   };
 
@@ -807,8 +877,11 @@ window.GameData = (() => {
     discoveredMobs: [],
     discoveredWeapons: ['hammer'],
     discoveredArcanas: [],
-    // v24: 해금된 아르카나 (처음엔 3종)
+    // v24: 해금된 룬 (처음엔 3종)
     arcanaUnlocked: ['burst', 'tempo', 'fever'],
+    // v28: 점진 해금 조건용 누적 기록 (첫 3판 보호 · 룬 조건)
+    totalRuns: 0,
+    totalEvolutions: 0,
     starterClaimed: false,
     dailyClaimed: false,
     dailyDoneDate: '',
@@ -833,9 +906,12 @@ window.GameData = (() => {
     } catch {
       save = freshSave();
     }
-    // v24: 아르카나 해금 목록 마이그레이션 (기본 3종은 항상 포함)
+    // v24: 룬 해금 목록 마이그레이션 (기본 3종은 항상 포함)
     if (!Array.isArray(save.arcanaUnlocked)) save.arcanaUnlocked = ARCANA_STARTERS.slice();
     ARCANA_STARTERS.forEach((id) => { if (!save.arcanaUnlocked.includes(id)) save.arcanaUnlocked.push(id); });
+    // v28: 기존 세이브는 이미 플레이한 것으로 보고 첫 3판 보호에서 제외한다
+    if (typeof save.totalRuns !== 'number') save.totalRuns = (save.bestTime > 0 || save.totalKills > 0) ? 3 : 0;
+    if (typeof save.totalEvolutions !== 'number') save.totalEvolutions = 0;
     // 이미 조건을 달성한 카드는 첫 실행 시 함께 열어 준다
     ARCANA.forEach((a) => {
       if (save.arcanaUnlocked.includes(a.id)) return;
