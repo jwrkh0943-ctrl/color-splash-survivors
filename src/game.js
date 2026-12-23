@@ -42,11 +42,13 @@
   ];
 
   // v22: 필드 오브젝트(맵을 돌아다닐 이유) — 무지개 부스트·자석 구슬·물감 폭탄·회복 딸기
+  // v28: 물감통(Splash Can) 추가 — 먹으면 6초 동안 폭발 물감이 깔린다
   const FIELD_ITEMS = [
     { kind: 'rainbow', weight: 26, label: 'field.rainbow', color: 0xff4d8d },
     { kind: 'magnet', weight: 26, label: 'field.magnet', color: 0x38bdf8 },
     { kind: 'bomb', weight: 24, label: 'field.bomb', color: 0xef4444 },
     { kind: 'heal', weight: 24, label: 'field.heal', color: 0xff85a8 },
+    { kind: 'can', weight: 12, label: 'field.can', color: 0xffd400 },
   ];
 
   // v23: 영웅별 고유 능력 — 숫자 차이를 넘어 "이 영웅은 이렇게 논다"가 느껴지게
@@ -111,13 +113,28 @@
   const DASH_INVULN_MS = 300;
   const DASH_SPEED = 800;
 
+  // ================= v28: 루프 스플래시 · 물감통 =================
+  // 최근 이동 궤적(경량 포인트 버퍼)이 자기 자신과 교차하면 닫힌 고리 안에서 폭발한다.
+  const LOOP_MAX_POINTS = 72;   // 최대 궤적 포인트 (경량 캡)
+  const LOOP_TRAIL_LIFE = 3.2;  // 초 — 이보다 오래된 궤적은 버림
+  const LOOP_MIN_POINTS = 8;
+  const LOOP_MIN_AREA = 3000;   // px^2 — 너무 작은 잔고리 방지
+  const LOOP_CD_MS = 1000;      // 무한 꼼기 방지 쿨다운
+  const LOOP_STEP = 34;         // 궤적 포인트 간 최소 거리(px)
+  const CAN_DURATION = 6;       // 물감통 기본 지속(초)
+  const CAN_MIRE_BONUS = 4;     // 먹물 룬 '부식성 먹물' 지속 +4초
+  const CAN_ZONE_MAX = 24;      // 동시에 깔리는 폭발 물감 최대 개수
+  const CAN_ZONE_R = 62;        // 폭발 물감 판정 반경
+  const CAN_CHECK_EVERY_MS = 80; // 연쇄 폭발 판정 주기(저사양 보호)
+  const NEON_COLS = [0xffd400, 0x00ffd5, 0xff4d8d, 0xa855f7, 0x38bdf8];
+
   let game = null;
   let activeScene = null;
   let previewIdx = Math.max(0, HEROES.findIndex((h) => h.id === getSave().selectedHero));
   let runArcanas = [];
   let warnTimer = null;
   let currentDrawerTab = null;
-  let shopTab = 'gems';
+  let shopTab = 'passbundle';
   let recordTab = 'quest';
   let runDaily = false; // v19: 일일 도전 전투 여부
   let goBackToGameover = false; // 결과 화면 → 상점 → 닫으면 결과 화면으로 복귀
@@ -217,13 +234,46 @@
   function arcanaCondText(a, save) {
     const u = a.unlock || { type: 'start' };
     const p = arcanaProgress(a, save);
-    if (u.type === 'start') return t('arcana.cStart');
-    if (u.type === 'kills') return t('arcana.cKills', { n: u.target, cur: p.cur });
-    if (u.type === 'stageClear') return t('arcana.cStage', { n: u.target, cur: p.cur });
-    if (u.type === 'boss') return t('arcana.cBoss', { n: u.target, cur: p.cur });
-    if (u.type === 'combo') return t('arcana.cCombo', { n: u.target, cur: p.cur });
-    if (u.type === 'endless') return t('arcana.cEndless', { cur: p.cur });
+    if (u.type === 'start') return t('rune.cStart');
+    if (u.type === 'kills') return t('rune.cKills', { n: u.target, cur: p.cur });
+    if (u.type === 'stageClear') return t('rune.cStage', { n: u.target, cur: p.cur });
+    if (u.type === 'boss') return t('rune.cBoss', { n: u.target, cur: p.cur });
+    if (u.type === 'combo') return t('rune.cCombo', { n: u.target, cur: p.cur });
+    if (u.type === 'endless') return t('rune.cEndless', { cur: p.cur });
+    if (u.type === 'runs') return t('rune.cRuns', { n: u.target, cur: p.cur });
+    if (u.type === 'time') return t('rune.cTime', { n: u.target, cur: p.cur });
+    if (u.type === 'evolve') return t('rune.cEvolve', { n: u.target, cur: p.cur });
     return '';
+  }
+
+  // v28: 로비 '다음 해금 목표' 칩 문구
+  function runeGoalText(a) {
+    const u = a.unlock || {};
+    const name = L(a);
+    if (u.type === 'boss') return t('rune.goal.boss', { n: u.target, name });
+    if (u.type === 'time') return t('rune.goal.time', { n: u.target, name });
+    if (u.type === 'runs') return t('rune.goal.runs', { n: u.target, name });
+    if (u.type === 'evolve') return t('rune.goal.evolve', { n: u.target, name });
+    if (u.type === 'combo') return t('rune.goal.combo', { n: u.target, name });
+    if (u.type === 'kills') return t('rune.goal.kills', { n: u.target, name });
+    if (u.type === 'stageClear') return t('rune.goal.stageClear', { n: u.target, name });
+    if (u.type === 'endless') return t('rune.goal.endless', { name });
+    return name;
+  }
+  function renderLobbyGoals(save) {
+    const box = $('lobby-goals');
+    if (!box) return;
+    const locked = ARCANA.filter((a) => !isArcanaUnlocked(a, save));
+    if (!locked.length) {
+      box.innerHTML = `<span class="goal-chip done">${t('lobby.allUnlocked')}</span>`;
+      return;
+    }
+    const scored = locked.map((a) => {
+      const p = arcanaProgress(a, save);
+      return { a, ratio: p.target > 0 ? p.cur / p.target : 0 };
+    }).sort((x, y) => y.ratio - x.ratio).slice(0, 2);
+    box.innerHTML = scored.map(({ a }) =>
+      `<span class="goal-chip ${a.kind === 'dark' ? 'dark' : ''}">${runeGoalText(a)}</span>`).join('');
   }
 
   // 잠긴 아르카나 미리보기 (물음표 자물쇠 칩)
@@ -231,7 +281,7 @@
     const locked = ARCANA.filter((a) => !isArcanaUnlocked(a, save));
     if (!locked.length) return '';
     return locked.map(() => '<span class="alr-chip">🔒</span>').join('')
-      + `<span class="alr-text">${t('arcana.lockedHint')}</span>`;
+      + `<span class="alr-text">${t('rune.lockedHint')}</span>`;
   }
 
   let checkingArcana = false;
@@ -253,12 +303,12 @@
       persist();
       out.forEach((a, i) => {
         setTimeout(() => {
-          showToast(t('arcana.unlockToast', { name: L(a) }));
+          showToast(t(a.kind === 'dark' ? 'rune.darkUnlockToast' : 'rune.unlockToast', { name: L(a) }));
           SFX.playUnlock();
         }, i * 800);
       });
       if (activeScene && activeScene.player && activeScene.player.active) {
-        activeScene.showFloatText(activeScene.player.x, activeScene.player.y - 84, t('arcana.unlockToast', { name: L(out[0]) }), '#c084fc', 18);
+        activeScene.showFloatText(activeScene.player.x, activeScene.player.y - 84, t('rune.unlockToast', { name: L(out[0]) }), '#c084fc', 18);
         activeScene.cameras.main.flash(240, 200, 160, 255);
       }
     }
@@ -318,7 +368,6 @@
 
     const h = HEROES[previewIdx];
     const unlocked = save.unlocked.includes(h.id);
-    const lv = save.heroLevels[h.id] || 1;
 
     const rTag = $('hero-rarity');
     rTag.textContent = h.rarity;
@@ -330,17 +379,11 @@
     const previewCv = $('hero-preview-img');
     if (previewCv) previewCv.classList.toggle('locked', !unlocked);
 
-    const btnUpg = $('btn-upgrade-hero');
-    const btnList = $('btn-hero-list');
-    if (btnList) btnList.textContent = t('lobby.heroPickN', { n: save.unlocked.length, total: HEROES.length });
+    // v28: 로비에 '다음 해금 목표' 칩 1~2개만 노출 + 더보기 알림 점
+    renderLobbyGoals(save);
+    const moreDot = $('more-dot');
+    if (moreDot) moreDot.classList.toggle('hidden', !(hasClaimableQuest(save) || !save.dailyClaimed));
 
-    if (!unlocked) {
-      btnUpg.classList.add('hidden');
-    } else {
-      btnUpg.classList.remove('hidden');
-      const cost = lv * 100;
-      btnUpg.textContent = t('lobby.upgrade', { lv, cost });
-    }
     const langBtn = $('btn-lang');
     if (langBtn) langBtn.textContent = t('lobby.lang');
     const introLang = $('btn-intro-lang');
@@ -388,32 +431,17 @@
     $('lobby-ui').classList.remove('hidden');
   };
 
-  // 출석(일일 보상) → 오늘의 도전 탭으로 이어서 안내 (새 로비 버튼 없이 통합)
-  $('btn-quick-daily').onclick = () => {
-    const save = getSave();
-    if (!save.dailyClaimed) {
-      save.coins += 150;
-      save.gems += 30;
-      save.dailyClaimed = true;
-      persist();
-      SFX.playFever();
-      showToast(t('alert.dailyOk'));
-    }
-    recordTab = 'daily';
-    openDrawer('records');
-    renderLobby();
-  };
+  // v28: 로비 1층은 [영웅][강화][상점][BATTLE START] 4개만 — 나머지는 '더보기' 드로어로
+  const btnMore = $('btn-open-more');
+  if (btnMore) {
+    btnMore.onclick = () => {
+      SFX.playPop();
+      openDrawer('more');
+    };
+  }
 
-  $('btn-hero-list').onclick = () => {
-    SFX.playPop();
-    openDrawer('heroes');
-  };
-  $('hero-tap-area').onclick = () => {
-    SFX.playPop();
-    openDrawer('heroes');
-  };
-
-  $('btn-upgrade-hero').onclick = () => {
+  // hero drawer / 결과 화면에서 쓰는 영웅 강화
+  function upgradeSelectedHero() {
     const save = getSave();
     const h = HEROES[previewIdx];
     const lv = save.heroLevels[h.id] || 1;
@@ -427,20 +455,7 @@
     persist();
     SFX.playLevelUp();
     renderLobby();
-  };
-
-  const btnMenu = $('btn-open-menu');
-  if (btnMenu) {
-    btnMenu.onclick = () => {
-      SFX.playPop();
-      openDrawer('menu');
-    };
   }
-
-  $('btn-stage-select').onclick = () => {
-    SFX.playPop();
-    openDrawer('stages');
-  };
 
   // 언어 전환 (브라우저 언어 자동 감지 + 로비 버튼)
   const onLangToggle = () => {
@@ -464,7 +479,8 @@
   // ---------- 드로어 (뽑기 / 상점 / 성장 / 패스) ----------
   function openDrawer(tab) {
     const save = getSave();
-    if (tab === 'vip' || tab === 'pass') { shopTab = tab; tab = 'shop'; }
+    if (tab === 'vip' || tab === 'pass' || tab === 'passbundle') { shopTab = 'passbundle'; tab = 'shop'; }
+    if (tab === 'gems') { shopTab = 'gems'; tab = 'shop'; }
     const modal = $('drawer-modal');
     const title = $('drawer-title');
     const body = $('drawer-body');
@@ -480,6 +496,11 @@
     if (tab === 'shop') {
       title.textContent = t('drawer.shopTitle');
       renderShop(save, body);
+      return;
+    }
+    if (tab === 'more') {
+      title.textContent = t('drawer.moreTitle');
+      renderMore(save, body);
       return;
     }
     if (tab === 'menu') {
@@ -506,7 +527,14 @@
       $('gacha-5').onclick = () => runGacha(5, 450);
     } else if (tab === 'heroes') {
       title.textContent = t('drawer.heroesTitle', { n: save.unlocked.length, total: HEROES.length });
-      body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">` +
+      const selH = HEROES.find((h) => h.id === save.selectedHero) || HEROES[0];
+      const selLv = save.heroLevels[selH.id] || 1;
+      const selCost = selLv * 100;
+      const upgRow = `<div class="hero-upg-row">
+          <span>${selH.icon || '🦸'} ${L(selH)} <b>Lv.${selLv}</b></span>
+          <button class="btn-cartoon btn-yellow" id="btn-hero-upg" style="padding:7px 10px;font-size:11.5px;">${t('lobby.upgrade', { lv: selLv, cost: selCost })}</button>
+        </div>`;
+      body.innerHTML = upgRow + `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">` +
         HEROES.map((h, idx) => {
           const unlocked = save.unlocked.includes(h.id);
           const selected = save.selectedHero === h.id;
@@ -543,6 +571,13 @@
       body.querySelectorAll('.hero-gacha-btn').forEach((b) => {
         b.onclick = () => openDrawer('gacha');
       });
+      const heroUpgBtn = $('btn-hero-upg');
+      if (heroUpgBtn) {
+        heroUpgBtn.onclick = () => {
+          upgradeSelectedHero();
+          openDrawer('heroes');
+        };
+      }
     } else if (tab === 'stages') {
       title.textContent = t('drawer.stagesTitle');
       const hyperOn = !!save.hyperMode;
@@ -706,71 +741,37 @@
 
   function renderShop(save, body) {
     const seg = segBar([
+      { id: 'passbundle', label: t('shop.tabPassBundle') },
       { id: 'gems', label: t('shop.tabGems') },
-      { id: 'pass', label: t('shop.tabPass') },
-      { id: 'vip', label: t('shop.tabVip') },
     ], shopTab);
 
-    if (shopTab === 'pass') {
+    if (shopTab === 'passbundle') {
       const tiers = [
         { req: 15, label: I18N.isEn ? 'Paint 15% in total' : '누적 색칠 15%', reward: '💎 100', gems: 100, coins: 0 },
         { req: 35, label: I18N.isEn ? 'Paint 35% in total' : '누적 색칠 35%', reward: '🪙 300', gems: 0, coins: 300 },
         { req: 60, label: I18N.isEn ? 'Paint 60% in total' : '누적 색칠 60%', reward: '💎 250', gems: 250, coins: 0 },
       ];
-      body.innerHTML = seg + `<p class="modal-sub">${t('pass.sub', { p: save.bestPaint })}</p>` + tiers.map((tier, idx) => {
-        const ok = save.bestPaint >= tier.req;
-        const claimed = save.passClaims.includes(idx);
-        return `<div class="pick-card ${claimed ? 'locked' : ''}">
-          <div class="shop-row">
-            <div><h4 class="pick-title">${tier.label}</h4><p class="pick-desc">${t('pass.reward', { reward: tier.reward })}</p></div>
-            <button class="btn-cartoon ${ok && !claimed ? 'btn-mint' : ''} pass-claim" data-idx="${idx}" ${!ok || claimed ? 'disabled' : ''}>${claimed ? t('pass.claimed') : ok ? t('pass.claim') : t('pass.locked')}</button>
-          </div>
-        </div>`;
-      }).join('');
-      body.querySelectorAll('.pass-claim').forEach((b) => {
-        b.onclick = () => {
-          const tier = tiers[Number(b.dataset.idx)];
-          save.gems += tier.gems;
-          save.coins += tier.coins;
-          save.passClaims.push(Number(b.dataset.idx));
-          persist();
-          SFX.playFever();
-          renderLobby();
-          renderShop(save, body);
-        };
-      });
-    } else if (shopTab === 'vip') {
+      const cosmetics = [
+        { icon: '👗', name: t('cosmetic.skin'), desc: t('cosmetic.skinDesc') },
+        { icon: '✨', name: t('cosmetic.fx'), desc: t('cosmetic.fxDesc') },
+        { icon: '🏞️', name: t('cosmetic.theme'), desc: t('cosmetic.themeDesc') },
+        { icon: '📌', name: t('cosmetic.preset'), desc: t('cosmetic.presetDesc') },
+      ];
       body.innerHTML = seg + `
-        <div class="card-box" style="text-align:center;padding:24px 16px;">
-          <div style="font-size:28px;">👑</div>
-          <h4 class="pick-title" style="font-size:16px;margin:8px 0 6px;">${t('vip.title')}</h4>
-          <p class="pick-desc" style="line-height:1.9;margin-bottom:14px;">${t('vip.desc')}</p>
-          <button class="btn-cartoon ${save.vipActive ? 'btn-mint' : 'btn-pink'}" id="btn-activate-vip" style="width:100%;" ${save.vipActive ? 'disabled' : ''}>${save.vipActive ? t('vip.active') : t('vip.activate')}</button>
-        </div>`;
-      if (!save.vipActive) {
-        $('btn-activate-vip').onclick = async () => {
-          if (!(await tryPurchase('vip_membership'))) return;
-          save.vipActive = true;
-          save.gems += 500;
-          save.coins += 1000;
-          save.shopCount = (save.shopCount || 0) + 1;
-          persist();
-          SFX.playFever();
-          renderLobby();
-          renderShop(save, body);
-        };
-      }
-    } else {
-      const firstTag = save.firstChargeUsed ? '' : ` <span style="color:#ff2a78;">${t('shop.firstDouble')}</span>`;
-      const gemMult = save.firstChargeUsed ? 1 : 2;
-      // v19: 테스트 기간 보석 팩은 팩당 1회만 체험 (무한 보석 파밍 방지 · 인플레 완화)
-      const usedPacks = save.trialPacks || [];
-      const gemBtn = (sku, base, price, cls) => {
-        const used = usedPacks.includes(sku);
-        return `<button class="btn-cartoon ${used ? 'btn-mint' : cls} shop-gem-btn" data-sku="${sku}" data-gems="${base * gemMult}" ${used ? 'disabled' : ''} style="padding:12px 4px;font-size:13px;">${used ? `✓<br><small style="font-size:9.5px;opacity:.75;">${t('shop.trialUsed')}</small>` : `💎 ${base * gemMult}<br><small style="font-size:9.5px;opacity:.75;">${price}</small>`}</button>`;
-      };
-      body.innerHTML = seg + `
-        <p class="modal-sub">${t('shop.noticeSub')}</p>
+        <div class="shop-notice"><b>${t('shop.notice')}</b><span>${t('shop.noticeSub')}</span></div>
+        <h4 class="pick-title" style="margin:8px 2px 4px;">${t('shop.passTitle')}</h4>
+        <p class="modal-sub">${t('pass.sub', { p: save.bestPaint })}</p>
+        ${tiers.map((tier, idx) => {
+          const ok = save.bestPaint >= tier.req;
+          const claimed = save.passClaims.includes(idx);
+          return `<div class="pick-card ${claimed ? 'locked' : ''}">
+            <div class="shop-row">
+              <div><h4 class="pick-title">${tier.label}</h4><p class="pick-desc">${t('pass.reward', { reward: tier.reward })}</p></div>
+              <button class="btn-cartoon ${ok && !claimed ? 'btn-mint' : ''} pass-claim" data-idx="${idx}" ${!ok || claimed ? 'disabled' : ''}>${claimed ? t('pass.claimed') : ok ? t('pass.claim') : t('pass.locked')}</button>
+            </div>
+          </div>`;
+        }).join('')}
+        <h4 class="pick-title" style="margin:16px 2px 8px;">${t('shop.bundleTitle')}</h4>
         <div class="card-box">
           <div class="shop-row">
             <div>
@@ -789,23 +790,27 @@
             <button class="btn-cartoon btn-blue" id="buy-starter" ${save.starterClaimed ? 'disabled' : ''}>${save.starterClaimed ? t('shop.starterDone') : t('shop.trialFree')}</button>
           </div>
         </div>
-        <div class="card-box">
-          <h4 class="pick-title" style="margin-bottom:12px;">${t('shop.gemTitle', { tag: firstTag })}</h4>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
-            ${gemBtn('gems_300', 300, '₩1,500', 'btn-blue')}
-            ${gemBtn('gems_1000', 1000, '₩4,900', 'btn-pink')}
-            ${gemBtn('gems_3000', 3000, '₩11,900', 'btn-yellow')}
-          </div>
-        </div>
-        <div class="card-box">
-          <div class="shop-row">
-            <div>
-              <h4 class="pick-title">${t('shop.vaultTitle')}</h4>
-              <p class="pick-desc">${t('shop.vaultDesc')}</p>
-            </div>
-            <button class="btn-cartoon btn-yellow" id="buy-coins">${t('shop.vaultBtn')}</button>
-          </div>
+        <h4 class="pick-title" style="margin:16px 2px 8px;">${t('shop.cosmeticTitle')}</h4>
+        <div class="cosmetic-grid">
+          ${cosmetics.map((c) => `<div class="cosmetic-slot">
+            <span class="cs-ico">${c.icon}</span>
+            <b>${c.name}</b>
+            <small>${c.desc}</small>
+            <em>${t('shop.cosmeticSoon')}</em>
+          </div>`).join('')}
         </div>`;
+      body.querySelectorAll('.pass-claim').forEach((b) => {
+        b.onclick = () => {
+          const tier = tiers[Number(b.dataset.idx)];
+          save.gems += tier.gems;
+          save.coins += tier.coins;
+          save.passClaims.push(Number(b.dataset.idx));
+          persist();
+          SFX.playFever();
+          renderLobby();
+          renderShop(save, body);
+        };
+      });
       if (!save.noAdsBoost) {
         $('buy-noads-boost').onclick = async () => {
           if (!(await tryPurchase('no_ads_boost'))) return;
@@ -833,6 +838,33 @@
           showToast(t('shop.trialApplied'));
         };
       }
+    } else {
+      const firstTag = save.firstChargeUsed ? '' : ` <span style="color:#ff2a78;">${t('shop.firstDouble')}</span>`;
+      const gemMult = save.firstChargeUsed ? 1 : 2;
+      const usedPacks = save.trialPacks || [];
+      const gemBtn = (sku, base, price, cls) => {
+        const used = usedPacks.includes(sku);
+        return `<button class="btn-cartoon ${used ? 'btn-mint' : cls} shop-gem-btn" data-sku="${sku}" data-gems="${base * gemMult}" ${used ? 'disabled' : ''} style="padding:12px 4px;font-size:13px;">${used ? `✓<br><small style="font-size:9.5px;opacity:.75;">${t('shop.trialUsed')}</small>` : `💎 ${base * gemMult}<br><small style="font-size:9.5px;opacity:.75;">${price}</small>`}</button>`;
+      };
+      body.innerHTML = seg + `
+        <div class="shop-notice"><b>${t('shop.notice')}</b><span>${t('shop.noticeSub')}</span></div>
+        <div class="card-box">
+          <h4 class="pick-title" style="margin-bottom:12px;">${t('shop.gemTitle', { tag: firstTag })}</h4>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+            ${gemBtn('gems_300', 300, '₩1,500', 'btn-blue')}
+            ${gemBtn('gems_1000', 1000, '₩4,900', 'btn-pink')}
+            ${gemBtn('gems_3000', 3000, '₩11,900', 'btn-yellow')}
+          </div>
+        </div>
+        <div class="card-box">
+          <div class="shop-row">
+            <div>
+              <h4 class="pick-title">${t('shop.vaultTitle')}</h4>
+              <p class="pick-desc">${t('shop.vaultDesc')}</p>
+            </div>
+            <button class="btn-cartoon btn-yellow" id="buy-coins">${t('shop.vaultBtn')}</button>
+          </div>
+        </div>`;
       body.querySelectorAll('.shop-gem-btn').forEach((btn) => {
         btn.onclick = async () => {
           const sku = btn.dataset.sku || 'gems_300';
@@ -864,6 +896,37 @@
     bindSeg(body, (id) => { shopTab = id; renderShop(save, body); });
   }
 
+  // v28: 더보기 드로어 — 로비 1층에서 뺀 기록·출석·뽑기·스테이지·메뉴를 한곳에
+  function renderMore(save, body) {
+    const dailyDone = !!save.dailyClaimed;
+    const dot = (on) => (on ? `<i class="mr-badge">${t('more.readyDot')}</i>` : '');
+    body.innerHTML = `
+      <div class="menu-list">
+        <button class="menu-row" id="more-records"><span>📜 ${t('more.records')}</span><b>${t('more.recordsHint')}${dot(hasClaimableQuest(save))}</b></button>
+        <button class="menu-row" id="more-daily"><span>🎁 ${t('more.daily')}</span><b>${dailyDone ? t('more.dailyDone') : t('more.dailyReady')}${dot(!dailyDone)}</b></button>
+        <button class="menu-row" id="more-gacha"><span>🎟️ ${t('more.gacha')}</span><b>${t('more.gachaHint')}</b></button>
+        <button class="menu-row" id="more-stages"><span>🗺️ ${t('more.stages')}</span><b>${t('more.stagesHint')}</b></button>
+        <button class="menu-row" id="more-menu"><span>⚙️ ${t('more.menu')}</span><b>${t('more.menuHint')}</b></button>
+      </div>`;
+    $('more-records').onclick = () => { SFX.playPop(); openDrawer('records'); };
+    $('more-daily').onclick = () => {
+      if (!save.dailyClaimed) {
+        save.coins += 150;
+        save.gems += 30;
+        save.dailyClaimed = true;
+        persist();
+        SFX.playFever();
+        showToast(t('alert.dailyOk'));
+      }
+      recordTab = 'daily';
+      renderLobby();
+      openDrawer('records');
+    };
+    $('more-gacha').onclick = () => { SFX.playPop(); openDrawer('gacha'); };
+    $('more-stages').onclick = () => { SFX.playPop(); openDrawer('stages'); };
+    $('more-menu').onclick = () => { SFX.playPop(); openDrawer('menu'); };
+  }
+
   function renderRecords(save, body) {
     const seg = segBar([
       { id: 'quest', label: t('lobby.quest') },
@@ -874,23 +937,30 @@
     ], recordTab);
 
     if (recordTab === 'arcana') {
-      const unlocked = arcanaPool(save).length;
-      body.innerHTML = seg + `<div class="codex-h">${t('arcana.h', { n: unlocked, total: ARCANA.length })}</div>` + ARCANA.map((a) => {
+      const rowFor = (a) => {
         const ok = isArcanaUnlocked(a, save);
         const u = a.unlock || {};
         const p = arcanaProgress(a, save);
         const pct = p.target > 0 ? Math.min(100, Math.round((p.cur / p.target) * 100)) : 0;
         const canBuy = !ok && u.coins && save.coins >= u.coins;
-        return `<div class="arcana-row ${ok ? 'on' : 'off'}">
-          <div class="ar-ico">${ok ? a.icon : '🔒'}</div>
+        const dark = a.kind === 'dark';
+        return `<div class="arcana-row ${ok ? 'on' : 'off'}${dark ? ' dark' : ''}">
+          <div class="ar-ico">${ok ? a.icon : (dark ? '🖤' : '🔒')}</div>
           <div class="ar-info">
-            <h4>${ok ? L(a) : '???'}</h4>
+            <h4>${ok ? L(a) : '???'}${dark ? ` <span class="ar-kind-tag">${t('rune.darkTag')}</span>` : ''}</h4>
             <p>${ok ? L(a, 'desc') : arcanaCondText(a, save)}</p>
             ${ok ? '' : `<div class="ar-bar"><i style="width:${pct}%"></i></div><small>${p.cur} / ${p.target}</small>`}
           </div>
           ${ok ? '<span class="ar-tag">✓</span>' : `<button class="btn-cartoon btn-yellow ar-buy" data-id="${a.id}" ${canBuy ? '' : 'disabled'}>🪙 ${u.coins}</button>`}
         </div>`;
-      }).join('');
+      };
+      const pal = ARCANA.filter((a) => a.kind !== 'dark');
+      const dark = ARCANA.filter((a) => a.kind === 'dark');
+      const palOn = pal.filter((a) => isArcanaUnlocked(a, save)).length;
+      const darkOn = dark.filter((a) => isArcanaUnlocked(a, save)).length;
+      body.innerHTML = seg
+        + `<div class="codex-h">${t('rune.h', { n: palOn, total: pal.length })}</div>` + pal.map(rowFor).join('')
+        + `<div class="codex-h">${t('rune.darkH', { n: darkOn, total: dark.length })}</div>` + dark.map(rowFor).join('');
       body.querySelectorAll('.ar-buy').forEach((b) => {
         b.onclick = () => {
           const a = ARCANA.find((x) => x.id === b.dataset.id);
@@ -901,7 +971,7 @@
           save.arcanaUnlocked.push(a.id);
           persist();
           SFX.playUnlock();
-          showToast(t('arcana.unlockToast', { name: L(a) }));
+          showToast(t(a.kind === 'dark' ? 'rune.darkUnlockToast' : 'rune.unlockToast', { name: L(a) }));
           renderLobby();
           renderRecords(save, body);
         };
@@ -996,7 +1066,7 @@
         <div class="codex-heroes">${heroHtml}</div>
         <div class="codex-h">${t('codex.weapons')}</div>
         ${wepHtml}
-        <div class="codex-h">🎴 ${I18N.isEn ? 'Arcana' : '아르카나'}</div>
+        <div class="codex-h">${t('rune.codexH')}</div>
         ${arcHtml}
         <div class="codex-h">${t('codex.mobs')}</div>
         ${mobHtml}
@@ -1114,7 +1184,7 @@
     };
   }
 
-  // 일시정지: 보유/빈 슬롯 전체 + 진화표
+  // 일시정지: 보유/빈 슬롯 전체 + 진화표 + v28 장비 상세 수치
   function renderPauseEquip(sc) {
     const arcSlots = [];
     for (let i = 0; i < 3; i++) {
@@ -1148,11 +1218,35 @@
       const mark = isEvo ? '🌟' : hasP ? '✅' : `${p.icon}`;
       return `<div>${w.icon} <b>${isEvo ? L(w, 'evoName') : L(w)}</b> Lv.${lv} · ${mark}</div>`;
     }).join('');
+    // v28: 레벨업 카드에서 뺀 자세한 수치를 여기서 보여준다
+    const wDetail = wEntries.map(([wId, lv]) => {
+      const w = WEAPONS[wId];
+      const st = WEAPON_STATS[wId];
+      if (!w || !st) return '';
+      const dmg = Math.round(st.dmg(Math.max(1, lv)) * (sc.atkMult || 1));
+      const extra = [];
+      if (st.range) extra.push(`${t('lvui.range')} ${st.range(lv)}`);
+      if (st.count) extra.push(`${t('lvui.count')} ${st.count(lv)}`);
+      if (st.hits) extra.push(`${t('lvui.hits')} ${st.hits(lv)}`);
+      return `<div>${w.icon} <b>${L(w)}</b> Lv.${lv} · ${t('lvui.dmg')} ${dmg}${extra.length ? ' · ' + extra.join(' · ') : ''}</div>`;
+    }).join('');
+    const pDetail = pEntries.map(([pId, lv]) => {
+      const p = PASSIVES[pId];
+      const st = PASSIVE_STATS[pId];
+      if (!p || !st) return '';
+      const v = st.pct * lv;
+      return `<div>${p.icon} <b>${L(p)}</b> Lv.${lv} · ${t(st.label)} ${v > 0 ? '+' : ''}${v}${st.unit}</div>`;
+    }).join('');
+    const runeDetail = (sc.arcanas || []).map((id) => {
+      const a = getArcana(id);
+      return a ? `<div>${a.icon} <b>${L(a)}</b> — ${L(a, 'desc')}</div>` : '';
+    }).join('');
     $('pause-equip').innerHTML = `
-      <div class="pause-sec"><h3>🎴 ${t('pause.arcana')}</h3><div class="pause-arcanas">${arcSlots.join('')}</div></div>
+      <div class="pause-sec"><h3>🎴 ${t('pause.runes')}</h3><div class="pause-arcanas">${arcSlots.join('')}</div>${runeDetail ? `<div class="pause-evo pause-runes">${runeDetail}</div>` : ''}</div>
       <div class="pause-sec"><h3>⚔️ ${t('pause.weapons')}</h3><div class="slot-grid">${wSlots.join('')}</div></div>
       <div class="pause-sec"><h3>🎒 ${t('pause.passives')}</h3><div class="slot-grid">${pSlots.join('')}</div></div>
       <div class="pause-sec"><h3>${t('pause.guide')}</h3><div class="pause-evo">${evo || t('pause.empty')}</div></div>
+      <div class="pause-sec"><h3>${t('pause.stats')}</h3><div class="pause-evo">${wDetail || t('pause.empty')}${pDetail}</div></div>
     `;
   }
 
@@ -1331,6 +1425,18 @@
       this.breakKills = 0;
       this.jackpotCount = 0;
       this.lastJackpotTier = 0;
+      // v28: 루프 스플래시(최근 궤적 버퍼) · 물감통(6초 폭발 물감) 상태
+      this.loopTrail = [];
+      this.loopCdUntil = 0;
+      this.loopCount = 0;
+      this.loopGfx = this.add.graphics().setDepth(4.6);
+      this.canUntil = 0;
+      this.canDur = 0;
+      this.canZones = [];
+      this.canZonesDone = 0;
+      this.canCheckAt = 0;
+      this.canStampAt = 0;
+      this.canFxT = 0;
 
       // 고화질 심리스 스테이지 지형 타일 + 2.5D 월드 오브젝트 + 환경 파티클 + 실시간 페인트 RenderTexture
       this.physics.world.setBounds(0, 0, WORLD, WORLD);
@@ -1489,8 +1595,14 @@
 
       // 시작 시 중앙 깔끔한 스플래시 한 방
       this.stampSplash(this.player.x, this.player.y, 85, this.hero.color);
-      // 판 시작 전 고른 아르카나 적용
+      // 판 시작 전 고른 룬 적용
       runArcanas.forEach((id) => this.applyArcana(id));
+      // v28: 고리 닫기 힌트는 처음 한 번만 짧게
+      if (this.save && !this.save.loopHintShown) {
+        this.save.loopHintShown = true;
+        persist();
+        setTimeout(() => showToast(t('loop.hint')), 1300);
+      }
       this.updateHUD();
       this.showStageIntro();
       SFX.playTrack(this.stage.id);
@@ -1671,6 +1783,29 @@
         const cv = HeroArt.toCanvas(HeroArt.SIZE, (ctx) => HeroArt.renderPickup(ctx, kind));
         this.textures.addCanvas(key, cv);
       });
+      // v28: 물감통(Paint Can) — 주울 수 있는 아이콘
+      if (!this.textures.exists('pick_can')) {
+        const g = this.make.graphics({ add: false });
+        g.fillStyle(0xffd400, 1);
+        g.fillRoundedRect(12, 20, 40, 36, 8);
+        g.lineStyle(3.5, 0x1e1b4b, 1);
+        g.strokeRoundedRect(12, 20, 40, 36, 8);
+        g.fillStyle(0x38bdf8, 1);
+        g.fillEllipse(32, 20, 40, 14);
+        g.strokeEllipse(32, 20, 40, 14);
+        g.lineStyle(3.5, 0x1e1b4b, 1);
+        g.beginPath();
+        g.arc(32, 18, 14, Math.PI, Math.PI * 2);
+        g.strokePath();
+        [0xff4d8d, 0x00d5ff, 0xa855f7].forEach((c, i) => {
+          g.fillStyle(c, 1);
+          g.fillRoundedRect(18 + i * 10, 32, 7, 20 - i * 3, 3);
+        });
+        g.fillStyle(0xffffff, 0.85);
+        g.fillCircle(22, 27, 4);
+        g.generateTexture('pick_can', 64, 64);
+        g.destroy();
+      }
     }
 
     // 스테이지 색감 구역: 넓은 맵에 색이 다른 물감 구역을 깔아 방향 감각을 준다
@@ -1850,6 +1985,8 @@
       for (let i = 0; i < 14; i++) {
         this.spawnPickup(i < 4 ? FIELD_ITEMS[i % FIELD_ITEMS.length].kind : undefined, true);
       }
+      // v28: 초반에 한 번은 꼭 물감통을 보게 한다
+      this.spawnPickup('can', true);
     }
 
     spawnPickup(forceKind, spread) {
@@ -1871,7 +2008,7 @@
       p.kind = kind;
       p.setDisplaySize(58, 58);
       p.body.setCircle(24, p.width / 2 - 24, p.height / 2 - 24);
-      p.mmColor = kind === 'rainbow' ? '#ff4d8d' : kind === 'magnet' ? '#38bdf8' : kind === 'bomb' ? '#ef4444' : '#ff85a8';
+      p.mmColor = kind === 'rainbow' ? '#ff4d8d' : kind === 'magnet' ? '#38bdf8' : kind === 'bomb' ? '#ef4444' : kind === 'can' ? '#ffd400' : '#ff85a8';
       this.tweens.add({ targets: p, y: y - 8, yoyo: true, repeat: -1, duration: 800 + Math.random() * 400, ease: 'Sine.easeInOut' });
       const ring = this.add.circle(x, y + 8, 34, 0xffffff, 0.18).setDepth(5);
       p.ring = ring;
@@ -1912,6 +2049,8 @@
             this.damageEnemy(e, (40 + this.elapsed * 1.6) * this.atkMult, ix, iy, 120);
           }
         });
+      } else if (kind === 'can') {
+        this.activateSplashCan();
       } else {
         const heal = Math.round(this.maxHp * 0.3);
         this.hp = Math.min(this.maxHp, this.hp + heal);
@@ -2098,6 +2237,22 @@
       }
     }
 
+    // ================= v28: 중후반 난이도 곡선 =================
+    // 0~180초 완만 → 180초(3분)+부터 45초마다 웨이브 단계 상승(최대 8)
+    stageLevel() {
+      const e = this.elapsed;
+      if (e < 180) return 0;
+      return Math.min(8, 1 + Math.floor((e - 180) / 45));
+    }
+    stageHpScale() {
+      const st = this.stageLevel();
+      return st ? 1 + 0.13 * Math.pow(st, 1.45) : 1;
+    }
+    stageSpdScale() {
+      const st = this.stageLevel();
+      return st ? 1 + 0.035 * st : 1;
+    }
+
     // ================= v25: 초반 템포 =================
     spawnMobAt(x, y, opts = {}) {
       const keys = ['mob_ink', 'mob_dust', 'mob_octo'];
@@ -2108,9 +2263,9 @@
       m.baseScaleX = m.scaleX;
       m.baseScaleY = m.scaleY;
       m.body.setCircle(16, m.width / 2 - 16, m.height / 2 - 16);
-      m.hp = (18 + this.elapsed * 0.9) * this.stage.enemyMult * (this.hyper ? 1.12 : 1) * (this.endless ? 1 + this.elapsed / 260 : 1) * (opts.hpMul || 1);
+      m.hp = (18 + this.elapsed * 0.9) * this.stageHpScale() * this.stage.enemyMult * (this.hyper ? 1.12 : 1) * (this.endless ? 1 + this.elapsed / 260 : 1) * (opts.hpMul || 1);
       m.maxHp = m.hp;
-      m.spd = (65 + Math.min(75, this.elapsed * 0.6)) * (0.9 + this.stage.enemyMult * 0.1) * (this.hyper ? HYPER.enemySpeed : 1) * (this.dailyMods.enemySpd || 1) * (opts.spdMul || 1);
+      m.spd = Math.min(210, (65 + Math.min(75, this.elapsed * 0.6)) * this.stageSpdScale()) * (0.9 + this.stage.enemyMult * 0.1) * (this.hyper ? HYPER.enemySpeed : 1) * (this.dailyMods.enemySpd || 1) * (opts.spdMul || 1);
       m.isBoss = false;
       m.frozenUntil = 0;
       return m;
@@ -2384,12 +2539,289 @@
       this.gems.getChildren().forEach((g) => { g.suckAt = this.time.now + 50; g.suckSpeed = 620; });
     }
 
+    // ================= v28: 루프 스플래시 (고리 닫기 폭발) =================
+    updateLoopTrail(time, dt) {
+      const p = this.player;
+      if (!p || !this.loopGfx) return;
+      const trail = this.loopTrail;
+      // 오래된 궤적 포인트 제거 (최근 ~3.2초만 유지)
+      while (trail.length && time - trail[0].t > LOOP_TRAIL_LIFE * 1000) trail.shift();
+      const last = trail[trail.length - 1];
+      if (!last) {
+        trail.push({ x: p.x, y: p.y, t: time });
+      } else {
+        const dx = p.x - last.x;
+        const dy = p.y - last.y;
+        if (dx * dx + dy * dy >= LOOP_STEP * LOOP_STEP) {
+          const prev = last;
+          const np = { x: p.x, y: p.y, t: time };
+          // 교차 검사: 새 선분(prev→np) vs 오래된 선분 — 인접 선분은 건너뜀 (경량 O(n))
+          if (trail.length >= LOOP_MIN_POINTS && time > this.loopCdUntil) {
+            const hit = this.findLoopCross(trail, prev, np);
+            if (hit) {
+              this.triggerLoopBurst(trail, hit, time);
+              trail.length = 0;
+              trail.push({ x: p.x, y: p.y, t: time });
+            }
+          }
+          trail.push(np);
+          if (trail.length > LOOP_MAX_POINTS) trail.shift();
+        }
+      }
+      this.drawLoopTrail(time);
+    }
+
+    // 새 선분 A→B 와 기존 궤적 세그먼트의 교차점 찾기 (경량 선분 교차)
+    findLoopCross(trail, A, B) {
+      const n = trail.length;
+      for (let i = 0; i <= n - 6; i++) {
+        const C = trail[i];
+        const D = trail[i + 1];
+        const x = this.segIntersect(A.x, A.y, B.x, B.y, C.x, C.y, D.x, D.y);
+        if (x) return { idx: i, x: x.x, y: x.y };
+      }
+      return null;
+    }
+
+    segIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+      const r1x = bx - ax, r1y = by - ay;
+      const r2x = dx - cx, r2y = dy - cy;
+      const den = r1x * r2y - r1y * r2x;
+      if (Math.abs(den) < 1e-6) return null;
+      const t = ((cx - ax) * r2y - (cy - ay) * r2x) / den;
+      const u = ((cx - ax) * r1y - (cy - ay) * r1x) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+      return { x: ax + r1x * t, y: ay + r1y * t };
+    }
+
+    polyArea(pts) {
+      let a = 0;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        a += (pts[j].x + pts[i].x) * (pts[j].y - pts[i].y);
+      }
+      return Math.abs(a) * 0.5;
+    }
+
+    pointInPoly(x, y, pts) {
+      let inside = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+        if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)) inside = !inside;
+      }
+      return inside;
+    }
+
+    triggerLoopBurst(trail, hit, time) {
+      // 닫힌 고리 다각형: 교차 지점 → 교차된 세그먼트 다음 점들 → … → 새 지점 → 교차 지점
+      const poly = [{ x: hit.x, y: hit.y }];
+      for (let i = hit.idx + 1; i < trail.length; i++) poly.push({ x: trail[i].x, y: trail[i].y });
+      poly.push({ x: this.player.x, y: this.player.y });
+      if (poly.length < 4) return;
+      let area = this.polyArea(poly);
+      if (area < LOOP_MIN_AREA) return;
+      this.loopCdUntil = time + LOOP_CD_MS;
+      this.loopCount = (this.loopCount || 0) + 1;
+      // 팔레트 룬 '물감 꽃밭': 범위 +25% · 피해 +30%
+      const hasBloom = this.hasArcana('bloom');
+      if (hasBloom) {
+        let ox = 0, oy = 0;
+        poly.forEach((pt) => { ox += pt.x; oy += pt.y; });
+        ox /= poly.length; oy /= poly.length;
+        const k = 1.25;
+        poly.forEach((pt) => { pt.x = ox + (pt.x - ox) * k; pt.y = oy + (pt.y - oy) * k; });
+        area *= k * k;
+      }
+      let cx = 0, cy = 0;
+      poly.forEach((pt) => { cx += pt.x; cy += pt.y; });
+      cx /= poly.length; cy /= poly.length;
+      const dmg = (32 + this.lv * 5 + this.elapsed * 0.4) * this.atkMult * (hasBloom ? 1.3 : 1);
+      // 1) 내부 적 타격 (보스·엘리트는 최대체력 비례로 캡)
+      let hitCount = 0;
+      this.enemies.getChildren().slice().forEach((e) => {
+        if (!e.active) return;
+        if (!this.pointInPoly(e.x, e.y, poly)) return;
+        hitCount++;
+        const cap = (e.isBoss || e.isElite) ? Math.max(12, e.maxHp * 0.12) : 999999;
+        this.damageEnemy(e, Math.min(dmg, cap), cx, cy, e.isBoss ? 0 : 140);
+      });
+      // 2) 내부를 물감으로 팡 칠한다 (그리드 셀 단위, 최대 60칸) + 피버 급상승
+      const col = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+      let filled = 0;
+      if (this.paintedCells) {
+        for (let cyi = 0; cyi < GRID_N && filled < 60; cyi++) {
+          for (let cxi = 0; cxi < GRID_N && filled < 60; cxi++) {
+            const gx = (cxi + 0.5) * CELL;
+            const gy = (cyi + 0.5) * CELL;
+            if (!this.pointInPoly(gx, gy, poly)) continue;
+            filled++;
+            this.stampSplash(gx, gy, 110, PALETTE[(cxi + cyi) % PALETTE.length]);
+          }
+        }
+      }
+      this.addFever(6 * (this.feverMult || 1) * (this.feverGainMult || 1) * (this.perk.feverGain || 1));
+      // 3) 콤보 · 연출
+      this.addCombo(cx, cy);
+      SFX.playBoom();
+      SFX.playFever();
+      this.cameras.main.shake(200, 0.009);
+      this.cameras.main.flash(160, 255, 240, 180);
+      this.fxRing(cx, cy, 30, col, { dur: 420, width: 7, scale: Math.min(6, Math.max(2.2, Math.sqrt(area) / 60)), depth: 15 });
+      this.fxRingDouble(cx, cy, 24, 0xffffff, { dur: 300, width: 4 });
+      this.fxSpark(cx, cy, col, 20, { speed: 320, life: 0.5, r: 6, r0: 16 });
+      this.fxSpark(cx, cy, 0xffd400, 10, { speed: 240, life: 0.4, r: 5 });
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8;
+        this.fxDot(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20, {
+          r: 6, color: PALETTE[i % PALETTE.length], vx: Math.cos(a) * 240, vy: Math.sin(a) * 220, life: 0.45, depth: 15,
+        });
+      }
+      this.showFloatText(cx, cy - 20, t('loop.burst'), '#ff2a78', 22, { pop: true });
+      this.hitLoop = { area: Math.round(area), hits: hitCount, cells: filled, dmg: Math.round(dmg), at: +this.elapsed.toFixed(1) };
+    }
+
+    drawLoopTrail(time) {
+      const g = this.loopGfx;
+      if (!g) return;
+      g.clear();
+      const trail = this.loopTrail;
+      const p = this.player;
+      const canOn = this.canActive();
+      // 물감통 활성 중: 캐릭터 주변 링
+      if (canOn) {
+        const left = this.canUntil - this.elapsed;
+        const pulse = 1 + Math.sin(time * 0.012) * 0.06;
+        g.lineStyle(6, 0xffd400, 0.55);
+        g.strokeCircle(p.x, p.y, 56 * pulse);
+        g.lineStyle(3, 0x00ffd5, 0.8);
+        g.strokeCircle(p.x, p.y, 66 + (left % 1) * 14);
+      }
+      if (trail.length < 2) return;
+      const col = canOn ? 0xffd400 : this.hero.color;
+      // 발광 테두리(굵고 투명) → 코어(얇고 진함)
+      g.lineStyle(11, col, 0.18);
+      g.beginPath();
+      g.moveTo(trail[0].x, trail[0].y);
+      for (let i = 1; i < trail.length; i++) g.lineTo(trail[i].x, trail[i].y);
+      g.strokePath();
+      g.lineStyle(4, 0xffffff, 0.72);
+      g.beginPath();
+      g.moveTo(trail[0].x, trail[0].y);
+      for (let i = 1; i < trail.length; i++) g.lineTo(trail[i].x, trail[i].y);
+      g.strokePath();
+    }
+
+    addFever(v) {
+      if (this.feverTimer > 0) return;
+      this.fever = Math.min(100, this.fever + v);
+      if (this.fever >= 100) this.triggerFever();
+    }
+
+    // ================= v28: 물감통 (6초 폭발 물감) =================
+    activateSplashCan() {
+      const hasMire = this.hasArcana('mire');
+      const dur = CAN_DURATION + (hasMire ? CAN_MIRE_BONUS : 0);
+      this.canDur = dur;
+      this.canUntil = this.elapsed + dur;
+      this.canZones = [];
+      this.canStampAt = 0;
+      SFX.playFever();
+      this.cameras.main.flash(220, 255, 220, 80);
+      this.cameras.main.shake(140, 0.005);
+      this.showFloatText(this.player.x, this.player.y - 60, t('can.pick', { s: dur }), '#b45309', 20, { pop: true });
+      this.paintAt(this.player.x, this.player.y, 220);
+    }
+
+    canActive() {
+      return this.canUntil > 0 && this.elapsed < this.canUntil;
+    }
+
+    updateSplashCan(time, dt) {
+      const active = this.canActive();
+      const hud = $('hud-can');
+      if (hud) {
+        hud.classList.toggle('hidden', !active);
+        if (active) {
+          const left = Math.max(0, this.canUntil - this.elapsed);
+          const fill = $('hud-can-fill');
+          if (fill) fill.style.width = `${Math.min(100, (left / this.canDur) * 100)}%`;
+          const txt = $('hud-can-text');
+          if (txt) txt.textContent = t('can.hud', { s: left.toFixed(1) });
+        }
+      }
+      if (!active) {
+        if (this.canUntil > 0) {
+          this.showFloatText(this.player.x, this.player.y - 44, t('can.end'), '#64748b', 15);
+          this.canUntil = 0;
+          this.canZones = [];
+        }
+        return;
+      }
+      // 지나가는 자리에 폭발 물감 구역을 찍는다 (최대 24개)
+      if (this.elapsed >= this.canStampAt) {
+        this.canStampAt = this.elapsed + 0.12;
+        const p = this.player;
+        this.canZones.push({ x: p.x, y: p.y, at: this.elapsed + 0.25 });
+        if (this.canZones.length > CAN_ZONE_MAX) this.canZones.shift();
+        const col = NEON_COLS[Math.floor(Math.random() * NEON_COLS.length)];
+        this.stampSplash(p.x + (Math.random() - 0.5) * 30, p.y + (Math.random() - 0.5) * 30, 118, col);
+        this.spawnPaintBlob(p.x, p.y, 168, 0xffd400);
+      }
+      // 적이 닿으면 짧은 지연 후 연쇄 폭발 (80ms마다 검사 — 저사양 보호)
+      if (time >= (this.canCheckAt || 0)) {
+        this.canCheckAt = time + CAN_CHECK_EVERY_MS;
+        const hasMire = this.hasArcana('mire');
+        const blastR = (hasMire ? CAN_ZONE_R * 1.3 : CAN_ZONE_R) + 34;
+        const zones = this.canZones;
+        for (let i = zones.length - 1; i >= 0; i--) {
+          const z = zones[i];
+          if (this.elapsed < z.at) continue;
+          if (this.elapsed - z.at > 2.8) { zones.splice(i, 1); continue; }
+          let target = null;
+          const enemies = this.enemies.getChildren();
+          for (let k = 0; k < enemies.length; k++) {
+            const e = enemies[k];
+            if (!e.active) continue;
+            const dx = e.x - z.x, dy = e.y - z.y;
+            if (dx * dx + dy * dy <= CAN_ZONE_R * CAN_ZONE_R) { target = e; break; }
+          }
+          if (target) {
+            zones.splice(i, 1);
+            this.explodeCanZone(z, blastR);
+          }
+        }
+      }
+    }
+
+    explodeCanZone(z, blastR) {
+      const hasBloom = this.hasArcana('bloom');
+      const dmg = (52 + this.elapsed * 0.55 + this.lv * 4) * this.atkMult * (hasBloom ? 1.15 : 1);
+      const col = NEON_COLS[Math.floor(Math.random() * NEON_COLS.length)];
+      this.canZonesDone = (this.canZonesDone || 0) + 1;
+      this.paintAt(z.x, z.y, blastR * 1.5);
+      this.spawnPaintBlob(z.x, z.y, blastR * 1.9, 0xffd400);
+      this.hitFlash(z.x, z.y, blastR * 0.7, col);
+      this.fxRing(z.x, z.y, blastR * 0.4, 0xffd400, { dur: 360, width: 6, scale: 2.4, depth: 15 });
+      this.fxRing(z.x, z.y, blastR * 0.2, col, { dur: 300, width: 5, scale: 2.6, depth: 15 });
+      this.fxSpark(z.x, z.y, col, 14, { speed: 300, life: 0.42, r: 5 });
+      SFX.playBoom();
+      this.cameras.main.shake(110, 0.006);
+      this.showFloatText(z.x, z.y - 22, t('can.blast'), '#b45309', 18, { pop: true });
+      this.enemies.getChildren().slice().forEach((e) => {
+        if (!e.active) return;
+        if (Phaser.Math.Distance.Between(z.x, z.y, e.x, e.y) <= blastR) {
+          const cap = (e.isBoss || e.isElite) ? Math.max(14, e.maxHp * 0.14) : 999999;
+          this.damageEnemy(e, Math.min(dmg, cap), z.x, z.y, e.isBoss ? 0 : 110);
+        }
+      });
+    }
+
     trailPaint() {
-      const col = this.feverTimer > 0
-        ? PALETTE[Math.floor(Math.random() * PALETTE.length)]
-        : this.hero.color;
+      const canOn = this.canActive();
+      const col = canOn
+        ? NEON_COLS[Math.floor(Math.random() * NEON_COLS.length)]
+        : (this.feverTimer > 0 ? PALETTE[Math.floor(Math.random() * PALETTE.length)] : this.hero.color);
       const boosted = this.elapsed < (this.fieldBoostUntil || 0);
-      const sz = (this.feverTimer > 0 ? 115 : 54) * (boosted ? 1.6 : 1);
+      const sz = canOn ? 104 : (this.feverTimer > 0 ? 115 : 54) * (boosted ? 1.6 : 1);
       this.stampSplash(this.player.x, this.player.y + 10, sz, col);
       if (boosted && Math.random() < 0.4) {
         this.stampSplash(this.player.x + (Math.random() - 0.5) * 70, this.player.y + (Math.random() - 0.5) * 50, 70, PALETTE[Math.floor(Math.random() * PALETTE.length)]);
@@ -2433,6 +2865,9 @@
       const w = WEAPONS[id];
       if (!w || this.weapons[id] < 5 || this.evolved[id] || !(this.passives[w.pair] >= 1)) return false;
       this.evolved[id] = true;
+      // v28: 진화 달성 누적 기록 (먹물 룬 해금 조건)
+      this.save.totalEvolutions = (this.save.totalEvolutions || 0) + 1;
+      persist();
       SFX.playEvolve();
       const banner = this.add.text(this.player.x, this.player.y - 58, t('bt.evolve', { name: L(w, 'evoName') }), {
         fontFamily: 'Jua', fontSize: '20px', color: '#ffd400', stroke: '#1e1b4b', strokeThickness: 5
@@ -2479,6 +2914,9 @@
       }
       // v25: 32초 첫 포위 웨이브 (자석 아이템 포함)
       if (!this.siege1Done && this.elapsed >= 32) this.miniSiege();
+      // v28: 60초 엘리트 강습 · 90초 보물상자 러시 (단발 리듬 포인트)
+      if (!this.raid60Done && this.elapsed >= 60) { this.raid60Done = true; this.eliteRaid(); }
+      if (!this.chest90Done && this.elapsed >= 90) { this.chest90Done = true; this.chestRush(); }
       // v25: 부술 수 있는 오브젝트 주기 스폰 (최대 6개)
       if (this.elapsed >= (this.nextBreakableAt || 0)) {
         if (this.breakables && this.breakables.countActive() < 6) {
@@ -2492,21 +2930,51 @@
         this.warnBoss();
         this.nextBossAt += this.endless ? 38 : 45;
       }
+      const st = this.stageLevel();
+      if (st > (this._waveStage || 0)) {
+        this._waveStage = st;
+        this.showBanner(t('wave.stageUp', { n: st }), t('wave.stageUpSub'));
+        this.cameras.main.flash(160, 255, 120, 160);
+        SFX.playBossWarn();
+      }
       if (this.elapsed >= this.nextEliteAt && !this.bossPending) {
         this.spawnElite();
-        this.nextEliteAt += 24;
+        this.nextEliteAt += st >= 1 ? 19 : 24;
       }
       // v25: 초반 40초 고속 템포 — 더 자주, 더 가까이에서 몰려온다
       const early = this.elapsed < 20 ? 0 : this.elapsed < 120 ? 1 : 0;
       const rush = this.elapsed < 40 ? 1 : 0;
       const endlessBoost = this.endless ? Math.min(5, Math.floor(this.elapsed / 70)) : 0;
-      const count = 2 + Math.floor(this.elapsed / 20) + early + endlessBoost + (this.hyper ? HYPER.countBonus : 0);
+      const count = 2 + Math.floor(this.elapsed / 20) + early + endlessBoost + (this.hyper ? HYPER.countBonus : 0) + st;
+      const cap = 9 + Math.floor(st * 0.75);
       const distBase = this.elapsed < 40 ? 290 : 330;
       const distSpan = this.elapsed < 40 ? 90 : 110;
-      for (let i = 0; i < Math.min(9, count); i++) {
+      for (let i = 0; i < Math.min(cap, count); i++) {
         const ang = Math.random() * Math.PI * 2;
         const dist = distBase + Math.random() * distSpan;
         this.spawnMobAt(this.player.x + Math.cos(ang) * dist, this.player.y + Math.sin(ang) * dist);
+      }
+    }
+
+    // v28: 60초 단발 이벤트 — 엘리트 강습 (원거리 1 + 돌진 2)
+    eliteRaid() {
+      this.showBanner(t('wave.eliteRaid'), t('wave.eliteRaidSub'));
+      SFX.playBossWarn();
+      this.cameras.main.shake(180, 0.006);
+      this.spawnElite('ranged');
+      this.spawnElite('charger');
+      this.spawnElite('charger');
+    }
+
+    // v28: 90초 단발 이벤트 — 보물상자 러시 (상자 3개)
+    chestRush() {
+      this.showBanner(t('wave.chestRush'), t('wave.chestRushSub'));
+      SFX.playFever();
+      this.cameras.main.flash(180, 255, 230, 130);
+      for (let i = 0; i < 3; i++) {
+        const a = (Math.PI * 2 * i) / 3 + Math.random() * 0.5;
+        const d = 150 + Math.random() * 70;
+        this.spawnChest(this.player.x + Math.cos(a) * d, this.player.y + Math.sin(a) * d);
       }
     }
 
@@ -2655,43 +3123,59 @@
       this.cameras.main.flash(220, 255, 60, 120);
     }
 
-    // 엘리트: 보스보다 약하지만 경고 후 돌진/탄막 패턴
-    spawnElite() {
+    // 엘리트: v28 — 원거리형(ranged) / 돌진형(charger) 2종
+    spawnElite(type) {
+      const etype = type || (Math.random() < 0.5 ? 'ranged' : 'charger');
       const ang = Math.random() * Math.PI * 2;
       const dist = 300 + Math.random() * 80;
       const x = Phaser.Math.Clamp(this.player.x + Math.cos(ang) * dist, 60, WORLD - 60);
       const y = Phaser.Math.Clamp(this.player.y + Math.sin(ang) * dist, 60, WORLD - 60);
-      const keys = ['mob_ink', 'mob_dust', 'mob_octo'];
-      const key = keys[Math.floor(Math.random() * keys.length)];
+      const key = etype === 'ranged' ? 'mob_octo' : 'mob_dust';
       const e = this.enemies.create(x, y, key).setDepth(8);
-      e.setDisplaySize(78, 78);
+      const size = etype === 'ranged' ? 78 : 86;
+      e.setDisplaySize(size, size);
       e.baseScaleX = e.scaleX;
       e.baseScaleY = e.scaleY;
-      e.body.setCircle(26, e.width / 2 - 26, e.height / 2 - 26);
-      e.setTint(0xffd400);
-      e.hp = (150 + this.elapsed * 7) * this.stage.enemyMult;
+      const br = etype === 'ranged' ? 26 : 28;
+      e.body.setCircle(br, e.width / 2 - br, e.height / 2 - br);
+      e.eliteType = etype;
+      e.eliteTint = etype === 'ranged' ? 0xffd400 : 0xff7a00;
+      e.setTint(e.eliteTint);
+      e.hp = (150 + this.elapsed * 7) * this.stageHpScale() * this.stage.enemyMult;
       e.maxHp = e.hp;
-      e.spd = (58 + Math.min(50, this.elapsed * 0.4)) * (this.hyper ? HYPER.enemySpeed : 1) * (this.dailyMods.enemySpd || 1);
+      e.spd = (58 + Math.min(50, this.elapsed * 0.4)) * this.stageSpdScale() * (this.hyper ? HYPER.enemySpeed : 1) * (this.dailyMods.enemySpd || 1);
       e.isBoss = false;
       e.isElite = true;
       e.frozenUntil = 0;
-      e.pattern = this.eliteCount % 2 === 0 ? 'dash' : 'barrage';
+      e.pattern = etype === 'ranged' ? 'ranged' : 'dash';
       e.nextAttackAt = this.time.now + 1700;
       e.tellUntil = 0;
       e.dashUntil = 0;
-      e.aura = this.add.circle(x, y, 42, 0xffd400, 0.2).setDepth(7);
+      e.aura = this.add.circle(x, y, 42, e.eliteTint, 0.2).setDepth(7);
       this.eliteCount = (this.eliteCount || 0) + 1;
 
-      const warnRing = this.add.circle(x, y, 80, 0xffd400, 0).setDepth(6);
-      warnRing.setStrokeStyle(5, 0xffd400, 0.95);
+      const warnRing = this.add.circle(x, y, 80, e.eliteTint, 0).setDepth(6);
+      warnRing.setStrokeStyle(5, e.eliteTint, 0.95);
       this.tweens.add({ targets: warnRing, scale: { from: 0.4, to: 1 }, alpha: { from: 1, to: 0 }, duration: 900, onComplete: () => warnRing.destroy() });
       const bang = this.add.text(x, y - 66, '!', {
-        fontFamily: 'Nunito, Jua', fontSize: '34px', color: '#f59e0b', stroke: '#1e1b4b', strokeThickness: 6,
+        fontFamily: 'Nunito, Jua', fontSize: '34px', color: etype === 'ranged' ? '#f59e0b' : '#ff4d8d', stroke: '#1e1b4b', strokeThickness: 6,
       }).setOrigin(0.5).setDepth(10);
       this.tweens.add({ targets: bang, y: y - 92, alpha: 0, duration: 900, onComplete: () => bang.destroy() });
-      showWaveWarn(t('bt.eliteWarning'));
+      showWaveWarn(t(etype === 'ranged' ? 'bt.eliteRanged' : 'bt.eliteCharger'));
       SFX.playBossWarn();
       this.cameras.main.shake(140, 0.004);
+      return e;
+    }
+
+    // v28: 공격 예고 링 (보스·엘리트 공통 — 누구나 명확히 보이게)
+    spawnTellRing(e, ms, color) {
+      const ring = this.add.circle(e.x, e.y, 46, color, 0.12).setDepth(7);
+      ring.setStrokeStyle(5, color, 0.95);
+      this.tweens.add({ targets: ring, scale: { from: 1.4, to: 0.55 }, alpha: { from: 1, to: 0.3 }, duration: ms, onComplete: () => ring.destroy() });
+      const mark = this.add.text(e.x, e.y - 64, '!', {
+        fontFamily: 'Nunito, Jua', fontSize: '26px', color: '#ffd400', stroke: '#1e1b4b', strokeThickness: 5,
+      }).setOrigin(0.5).setDepth(10);
+      this.tweens.add({ targets: mark, scale: { from: 0.8, to: 1.25 }, yoyo: true, repeat: 2, duration: Math.max(80, ms / 4), onComplete: () => mark.destroy() });
     }
 
     // 엘리트/보스 패턴: 예고 → 돌진 또는 탄막
@@ -2708,8 +3192,8 @@
         if (time < (e.frozenUntil || 0)) return;
         // v23: 보스는 패턴과 별개로 바닥 장판 예고를 깐다 (2페이즈엔 더 자주·많이)
         if (e.isBoss && time > (e.groundNextAt || 0)) {
-          e.groundNextAt = time + (e.phase === 2 ? 3600 : 6200);
-          this.bossGroundSlam(e, e.phase === 2 ? 3 : 1);
+          e.groundNextAt = time + (e.phase === 2 ? 2900 : 6200);
+          this.bossGroundSlam(e, e.phase === 2 ? 4 : 1);
         }
         if (e.dashUntil && time < e.dashUntil) return;
         if (time < (e.nextAttackAt || 0)) return;
@@ -2724,25 +3208,49 @@
       const isBoss = !!e.isBoss;
       const p2 = isBoss && e.phase === 2;
       const pattern = e.pattern || 'dash';
-      const tell = p2 ? 520 : isBoss ? 640 : 500;
+      // v28: 원거리 엘리트 — 사거리 밖이면 다가오고, 안이면 탄막
+      if (pattern === 'ranged') {
+        const dist = Phaser.Math.Distance.Between(e.x, e.y, this.player.x, this.player.y);
+        if (dist > 540) { e.nextAttackAt = time + 450; return; }
+        const tellR = 520;
+        e.tellUntil = time + tellR;
+        e.nextAttackAt = time + 3200;
+        e.setVelocity(0, 0);
+        this.spawnTellRing(e, tellR, 0xa855f7);
+        this.showFloatText(e.x, e.y - 54, t('bt.barrage'), '#a855f7', 16);
+        const ringR = this.add.circle(e.x, e.y, 30, 0xa855f7, 0.25).setDepth(6);
+        ringR.setStrokeStyle(4, 0xa855f7, 0.9);
+        this.tweens.add({ targets: ringR, scale: 2.3, alpha: 0, duration: tellR, onComplete: () => ringR.destroy() });
+        this.time.delayedCall(tellR, () => {
+          if (!e.active || !this.scene.isActive()) return;
+          e.tellUntil = 0;
+          this.fireBarrage(e.x, e.y, 10, 205, 9);
+        });
+        return;
+      }
+      const tell = p2 ? 560 : isBoss ? 680 : 500;
       e.tellUntil = time + tell;
-      e.nextAttackAt = time + (p2 ? 2600 : isBoss ? 3800 : 4300);
+      e.nextAttackAt = time + (p2 ? 2100 : isBoss ? 3600 : e.eliteType === 'charger' ? 3400 : 4300);
       e.setVelocity(0, 0);
+      // v28: 예고 링·느낌표를 보스·엘리트 모두에게 명확히 표시
+      this.spawnTellRing(e, tell, isBoss ? 0xff2a78 : 0xffd400);
 
       if (pattern === 'dash') {
         const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
-        const line = this.add.line(0, 0, e.x, e.y, e.x + Math.cos(ang) * 560, e.y + Math.sin(ang) * 560, 0xff2a78, 0.6)
-          .setOrigin(0, 0).setLineWidth(isBoss ? 14 : 9).setDepth(5);
+        const line = this.add.line(0, 0, e.x, e.y, e.x + Math.cos(ang) * 560, e.y + Math.sin(ang) * 560, 0xff2a78, 0.8)
+          .setOrigin(0, 0).setLineWidth(isBoss ? 16 : 10).setDepth(5);
         this.tweens.add({ targets: line, alpha: 0, duration: tell, onComplete: () => line.destroy() });
         this.showFloatText(e.x, e.y - 54, t('bt.dash'), '#ff2a78', 16);
         this.time.delayedCall(tell, () => {
           if (!e.active || !this.scene.isActive()) return;
           e.tellUntil = 0;
-          e.dashUntil = this.time.now + 430;
-          const sp = p2 ? 560 : isBoss ? 470 : 400;
+          e.dashUntil = this.time.now + (e.eliteType === 'charger' ? 500 : 430);
+          const sp = p2 ? 600 : isBoss ? 470 : (e.eliteType === 'charger' ? 480 : 400);
           e.setVelocity(Math.cos(ang) * sp, Math.sin(ang) * sp);
           this.cameras.main.shake(110, isBoss ? 0.008 : 0.005);
           this.hitFlash(e.x, e.y, 60, 0xff2a78);
+          // v28: 보스 2페이즈 돌진 자리에 추가 장판 예고
+          if (p2) this.time.delayedCall(140, () => { if (e.active && this.scene.isActive()) this.groundTelegraph(e.x, e.y, 86, 720, 14); });
         });
       } else {
         this.showFloatText(e.x, e.y - 54, t('bt.barrage'), '#a855f7', 16);
@@ -2752,8 +3260,11 @@
         this.time.delayedCall(tell, () => {
           if (!e.active || !this.scene.isActive()) return;
           e.tellUntil = 0;
-          this.fireBarrage(e.x, e.y, p2 ? 16 : isBoss ? 12 : 8, p2 ? 245 : isBoss ? 215 : 185, p2 ? 12 : isBoss ? 11 : 8);
-          if (p2) this.time.delayedCall(420, () => { if (e.active && this.scene.isActive()) this.fireBarrage(e.x, e.y, 10, 205, 10); });
+          this.fireBarrage(e.x, e.y, p2 ? 20 : isBoss ? 12 : 8, p2 ? 255 : isBoss ? 215 : 185, p2 ? 13 : isBoss ? 11 : 8);
+          if (p2) {
+            this.time.delayedCall(380, () => { if (e.active && this.scene.isActive()) this.fireBarrage(e.x, e.y, 12, 215, 11); });
+            this.time.delayedCall(760, () => { if (e.active && this.scene.isActive()) this.fireBarrage(e.x, e.y, 8, 235, 10); });
+          }
         });
       }
     }
@@ -2801,12 +3312,32 @@
       } else if (id === 'fever') {
         this.feverGainMult *= 1.6;
         this.feverDuration += 3;
+      } else if (id === 'crit') {
+        this.critChance = (this.critChance || 0.12) + 0.18;
+        this.critMult = (this.critMult || 1.85) + 0.25;
+      } else if (id === 'rage') {
+        this.baseAtkMult *= 1.4;
+        this.maxHp = Math.max(30, Math.round(this.maxHp * 0.8));
+        this.hp = Math.min(this.hp, this.maxHp);
+        this.drawHpBar();
+      } else if (id === 'frenzy') {
+        this.baseSpdMult *= 1.25;
+        this.dmgTakenMult = (this.dmgTakenMult || 1) * 1.2;
+      } else if (id === 'avarice') {
+        this.xpPerGem *= 1.3;
+        this.greedMult *= 1.3;
+        this.enemySpdMult = (this.enemySpdMult || 1) * 1.15;
+      } else if (id === 'mire') {
+        this.maxHp = Math.max(30, Math.round(this.maxHp * 0.85));
+        this.hp = Math.min(this.hp, this.maxHp);
+        this.drawHpBar();
       }
+      // 'bloom'은 triggerLoopBurst·explodeCanZone에서 hasArcana('bloom')로 즉시 반영
       this.recalcPassives();
       persist();
       SFX.playEvolve();
       if (this.player) {
-        this.showFloatText(this.player.x, this.player.y - 54, t('arcana.picked', { name: L(a) }), '#ffd400', 17);
+        this.showFloatText(this.player.x, this.player.y - 54, t('rune.picked', { name: L(a) }), '#ffd400', 17);
         this.cameras.main.flash(230, 255, 240, 150);
       }
       this.updateHUD();
@@ -2823,9 +3354,9 @@
       const ribbon = $('arcana-ribbon');
       const sub = $('arcana-sub');
       const skip = $('btn-arcana-skip');
-      if (ribbon) ribbon.textContent = t(kind === 'second' ? 'arcana.secondRibbon' : 'arcana.ribbon');
-      if (sub) sub.textContent = t(kind === 'second' ? 'arcana.secondSub' : 'arcana.sub');
-      if (skip) skip.textContent = t(kind === 'second' ? 'arcana.skipSecond' : 'arcana.skip');
+      if (ribbon) ribbon.textContent = t(kind === 'second' ? 'rune.secondRibbon' : 'rune.ribbon');
+      if (sub) sub.textContent = t(kind === 'second' ? 'rune.secondSub' : 'rune.sub');
+      if (skip) skip.textContent = t(kind === 'second' ? 'rune.skipSecond' : 'rune.skip');
       const box = $('arcana-choices');
       const lockedRow = arcanaLockedRow(this.save);
       box.innerHTML = pool.map((a) => `
@@ -3559,6 +4090,9 @@
       // v24: 바닥 물감 자연 소멸 · 파티클 풀 · 발사체 잔상
       this.updatePaintLayer(dt);
       this.updateFx(dt);
+      // v28: 고리 닫기 폭발용 궤적 갱신 · 물감통 6초 폭발 물감
+      this.updateLoopTrail(time, dt);
+      this.updateSplashCan(time, dt);
       if (this.projectiles) {
         this.projectiles.getChildren().forEach((p) => {
           if (!p.active) return;
@@ -3632,7 +4166,8 @@
         if (e.dashUntil && time < e.dashUntil) return;
         const ang = Math.atan2(this.player.y - e.y, this.player.x - e.x);
         const slow = this.enemySlowUntil && this.time.now < this.enemySlowUntil ? 0.3 : 1;
-        e.setVelocity(Math.cos(ang) * e.spd * slow, Math.sin(ang) * e.spd * slow);
+        const esm = this.enemySpdMult || 1;
+        e.setVelocity(Math.cos(ang) * e.spd * slow * esm, Math.sin(ang) * e.spd * slow * esm);
       });
 
       // 엘리트 · 보스 패턴 (예고 → 돌진/탄막)
@@ -4242,7 +4777,7 @@
     refreshEnemyTint(e) {
       if (!e || !e.active) return;
       if (e.frozenUntil && this.time.now < e.frozenUntil) e.setTint(0x7dd3fc);
-      else if (e.isElite) e.setTint(0xffd400);
+      else if (e.isElite) e.setTint(e.eliteTint || 0xffd400);
       else e.clearTint();
     }
 
@@ -4338,6 +4873,8 @@
       }
 
       this.dropGem(e.x, e.y, (isBoss || isElite) ? 'dia' : (Math.random() < 0.08 ? 'dia' : 'xp'));
+      // v28: 물감 칠한 자리에서 적을 처치하면 피버 게이지가 미세하게 더 차오른다
+      if (this.isOnPainted(e.x, e.y)) this.addFever(0.7 * (this.feverMult || 1) * (this.feverGainMult || 1) * (this.perk.feverGain || 1));
       // v19: 첫 2분은 경험치 보석이 한 번 더 떨어져 초반 레벨업·진화가 빨라진다
       if (this.elapsed < 120 && !isBoss && !isElite && Math.random() < 0.45) {
         this.dropGem(e.x + (Math.random() - 0.5) * 26, e.y + (Math.random() - 0.5) * 26, 'xp');
@@ -4473,6 +5010,8 @@
           this.drawDashedRing(g, x, y, r, color, 0.9);
           g.fillStyle(color, 0.08 + 0.18 * proxy.p);
           g.fillCircle(x, y, Math.max(4, r * proxy.p));
+          g.lineStyle(3, 0xffffff, 0.4 + 0.4 * proxy.p);
+          g.strokeCircle(x, y, r);
           g.lineStyle(2, 0xffffff, 0.25 + 0.3 * proxy.p);
           g.strokeCircle(x, y, Math.max(4, r * proxy.p));
         },
@@ -4530,9 +5069,9 @@
     enterBossPhase2(b) {
       if (!b || !b.active || b.phase === 2) return;
       b.phase = 2;
-      b.spd = (b.spd || 78) * 1.3;
-      b.nextAttackAt = this.time.now + 650;
-      b.groundNextAt = this.time.now + 1200;
+      b.spd = (b.spd || 78) * 1.45;
+      b.nextAttackAt = this.time.now + 600;
+      b.groundNextAt = this.time.now + 1000;
       if (b.aura) b.aura.setFillStyle(0xff1744, 0.22).setScale(1.25);
       this.cameras.main.flash(340, 255, 70, 130);
       this.cameras.main.shake(380, 0.013);
@@ -4540,14 +5079,15 @@
       this.setExpr('hurt', 700);
       this.showFloatText(b.x, b.y - 96, t('bt.phase2'), '#ff2a78', 24);
       showWaveWarn(t('bt.phase2'));
+      this.showBanner(t('bt.phase2'), t('wave.bossHard'));
       $('hud-boss-bar').classList.add('phase2');
-      // 2페이즈 진입 폭발: 보스 주변 물감 파동 + 미니언 2마리
+      // 2페이즈 진입 폭발: 보스 주변 물감 파동 + 미니언 4마리
       this.paintAt(b.x, b.y, 240);
       const wave = this.add.circle(b.x, b.y, 60, 0xff2a78, 0.4).setDepth(14);
       this.tweens.add({ targets: wave, scale: 4.5, alpha: 0, duration: 460, onComplete: () => wave.destroy() });
-      for (let i = 0; i < 2; i++) {
-        const a = Math.random() * Math.PI * 2;
-        this.spawnMinion(b.x + Math.cos(a) * 90, b.y + Math.sin(a) * 90);
+      for (let i = 0; i < 4; i++) {
+        const a = (Math.PI * 2 * i) / 4 + Math.random() * 0.4;
+        this.spawnMinion(b.x + Math.cos(a) * 96, b.y + Math.sin(a) * 96);
       }
     }
 
@@ -4734,6 +5274,8 @@
       if (this.lastHurt && this.time.now - this.lastHurt <= INVULN_MS) return;
       this.lastHurt = this.time.now;
       this.noHitTime = 0;
+      // v28: 먹물 룬 '질주하는 먹물' — 받는 피해 증가
+      if (this.dmgTakenMult && this.dmgTakenMult !== 1) amount = Math.max(1, Math.round(amount * this.dmgTakenMult));
       this.hp -= amount;
       SFX.playHurt();
       this.cameras.main.shake(150, 0.011);
@@ -4865,15 +5407,50 @@
       return `<span class="lv-stats"><span class="lv-stat"><i>${t(st.label)}</i>${body}</span></span>`;
     }
 
+    // v28: 진화가 코앞일 때만 ⭐ 추천
+    isEvoImminent(c) {
+      if (c.kind === 'evolve') return true;
+      if (c.kind === 'weapon') {
+        const cur = this.weapons[c.id] || 0;
+        const hasPair = (this.passives[WEAPONS[c.id].pair] || 0) > 0;
+        return cur >= 4 && hasPair;
+      }
+      if (c.kind === 'passive') {
+        return Object.keys(this.weapons).some((wid) => WEAPONS[wid].pair === c.id && (this.weapons[wid] || 0) >= 5 && !this.evolved[wid]);
+      }
+      return false;
+    }
+
+    // v28: 레벨업 카드 한 줄 효과 (자세한 수치는 일시정지 모달로)
+    weaponEffectLine(id, lv) {
+      const st = WEAPON_STATS[id];
+      if (!st) return '';
+      const mul = this.atkMult * (this.runeBoost || 1);
+      const d1 = Math.round(st.dmg(Math.max(1, lv + 1)) * mul);
+      if (lv === 0) return t('lvui.effWeaponNew', { d: d1 });
+      const d0 = Math.round(st.dmg(Math.max(1, lv)) * mul);
+      const pct = d0 > 0 ? Math.round(((d1 - d0) / d0) * 100) : 0;
+      return t('lvui.effWeapon', { a: d0, b: d1, pct });
+    }
+
+    passiveEffectLine(id, lv) {
+      const st = PASSIVE_STATS[id];
+      if (!st) return '';
+      const fmt = (v) => `${v > 0 ? '+' : ''}${v}${st.unit}`;
+      const label = t(st.label);
+      const a = fmt(st.pct * (lv + 1));
+      if (lv === 0) return t('lvui.effPassiveNew', { label, v: a });
+      return t('lvui.effPassive', { label, a, b: fmt(st.pct * (lv + 2)) });
+    }
+
+    // v25 → v28: 이름 + 한 줄 효과 (+진화 짝꿍만) · 긴 수치는 일시정지로
     levelCardHTML(c, idx, reco) {
       let cls = 'kind-weapon';
       let icon = '💖';
       let name = '';
-      let kindLabel = '';
-      let stats = '';
+      let effect = '';
       let pair = '';
       let evo = '';
-      const badges = [];
       if (c.kind === 'evolve') {
         const w = WEAPONS[c.id];
         const p = PASSIVES[w.pair];
@@ -4881,88 +5458,50 @@
         evo = 'evo';
         icon = w.icon;
         name = L(w, 'evoName');
-        kindLabel = `${t('lvui.kind.evolve')} · ${L(w)} Lv.5 + ${p.icon} ${L(p)}`;
-        stats = `<span class="lv-stats"><span class="lv-stat evo-line">${t('lvui.evoLine')}</span></span>`;
-        badges.push(`<span class="lv-badge b-evo">${t('lvui.evoNow')}</span>`);
-        pair = `<span class="lv-pair ok"><span>${p.icon}</span><span>${L(w)} + ${L(p)}</span><span class="lp-chk">${t('lvui.owned')}</span></span>`;
+        effect = t('lvui.effEvolve');
+        pair = `<span class="lv-pair ok"><span>${p.icon}</span><span>${t('lvui.pairShort')} ${L(p)}</span><span class="lp-chk">${t('lvui.owned')}</span></span>`;
       } else if (c.kind === 'weapon') {
         const w = WEAPONS[c.id];
         const cur = this.weapons[c.id] || 0;
         const pairPassive = PASSIVES[w.pair];
         const hasPair = (this.passives[w.pair] || 0) > 0;
-        const willEvo = cur >= 4 && hasPair;
         cls = 'kind-weapon';
         icon = w.icon;
         name = L(w);
-        kindLabel = t('lvui.kind.weapon');
-        stats = this.weaponStatLine(c.id, cur);
-        if (cur === 0) badges.push(`<span class="lv-badge b-new">${t('lvui.new')}</span>`);
-        else badges.push(`<span class="lv-badge b-lv">${t('lvui.lvup', { a: cur, b: cur + 1 })}</span>`);
-        if (willEvo) badges.push(`<span class="lv-badge b-evo">${t('lvui.evoNow')}</span>`);
-        else if (cur === 4 && !hasPair) badges.push(`<span class="lv-badge b-soon">${t('lvui.evoSoon')}</span>`);
-        pair = `<span class="lv-pair ${hasPair ? 'ok' : 'miss'}"><span>${pairPassive.icon}</span><span>${t('lvui.pair')} <b>${L(pairPassive)}</b> → <b class="lp-evo">${L(w, 'evoName')}</b></span>${hasPair ? `<span class="lp-chk">${t('lvui.owned')}</span>` : ''}</span>`;
+        effect = this.weaponEffectLine(c.id, cur);
+        pair = `<span class="lv-pair ${hasPair ? 'ok' : 'miss'}"><span>${pairPassive.icon}</span><span>${t('lvui.pairShort')} <b>${L(pairPassive)}</b> → <b class="lp-evo">${L(w, 'evoName')}</b></span>${hasPair ? `<span class="lp-chk">${t('lvui.owned')}</span>` : ''}</span>`;
       } else if (c.kind === 'passive') {
         const p = PASSIVES[c.id];
         const cur = this.passives[c.id] || 0;
-        const combos = Object.keys(WEAPONS).filter((wid) => WEAPONS[wid].pair === c.id);
+        const owns = Object.keys(WEAPONS).filter((wid) => WEAPONS[wid].pair === c.id && (this.weapons[wid] || 0) > 0);
+        const ready = Object.keys(WEAPONS).some((wid) => WEAPONS[wid].pair === c.id && (this.weapons[wid] || 0) >= 5 && !this.evolved[wid]);
         cls = 'kind-passive';
         icon = p.icon;
         name = L(p);
-        kindLabel = t('lvui.kind.passive');
-        stats = this.passiveStatLine(c.id, cur);
-        if (cur === 0) badges.push(`<span class="lv-badge b-new">${t('lvui.new')}</span>`);
-        else badges.push(`<span class="lv-badge b-lv">${t('lvui.lvup', { a: cur, b: cur + 1 })}</span>`);
-        const ready = combos.some((wid) => (this.weapons[wid] || 0) >= 5 && !this.evolved[wid]);
-        if (ready && cur === 0) badges.push(`<span class="lv-badge b-evo">${t('lvui.evoNow')}</span>`);
-        const ownedCombos = combos.filter((wid) => (this.weapons[wid] || 0) > 0);
-        const pool = ownedCombos.length ? ownedCombos : combos;
-        const shownCombos = pool.slice(0, 2);
-        const more = pool.length > shownCombos.length ? ` +${pool.length - shownCombos.length}` : '';
-        const list = shownCombos.map((wid) => `${WEAPONS[wid].icon} ${L(WEAPONS[wid])}`).join(', ') + more;
-        pair = `<span class="lv-pair ${ready ? 'ok' : 'miss'}"><span>${t('lvui.passiveEvo', { list })}</span>${ready ? `<span class="lp-chk">${t('lvui.buyFirst')}</span>` : ''}</span>`;
+        effect = this.passiveEffectLine(c.id, cur);
+        if (owns.length) {
+          const list = owns.slice(0, 2).map((wid) => `${WEAPONS[wid].icon} ${L(WEAPONS[wid])}`).join(', ') + (owns.length > 2 ? ` +${owns.length - 2}` : '');
+          pair = `<span class="lv-pair ${ready ? 'ok' : 'miss'}"><span>${t('lvui.passiveEvo', { list })}</span>${ready ? `<span class="lp-chk">${t('lvui.buyFirst')}</span>` : ''}</span>`;
+        }
       } else {
         cls = 'kind-heal';
         icon = '💖';
         name = t('levelup.healTitle');
-        kindLabel = t('lvui.kind.heal');
-        stats = `<span class="lv-stats"><span class="lv-stat desc">${t('levelup.healDesc')}</span></span>`;
-        badges.push(`<span class="lv-badge b-new">${t('levelup.tagBonus')}</span>`);
+        effect = t('levelup.healDesc');
       }
-      if (reco) badges.push(`<span class="lv-badge b-reco">${t('lvui.reco')}</span>`);
       return `
         <button class="lv-card ${cls} ${evo} ${reco ? 'reco' : ''}" data-kind="${c.kind}" data-id="${c.id}">
-          <span class="lv-top">${badges.join('')}</span>
+          ${reco ? `<span class="lv-top"><span class="lv-badge b-reco">${t('lvui.reco')}</span></span>` : ''}
           <span class="lv-main">
             <span class="lv-ico">${icon}</span>
             <span class="lv-body">
               <span class="lv-name">${name}</span>
-              <span class="lv-kind">${kindLabel}</span>
-              ${stats}
+              <span class="lv-eff">${effect}</span>
               ${pair}
             </span>
           </span>
           <span class="lv-key">${idx + 1}</span>
         </button>`;
-    }
-
-    // 추천 점수: 진화 완성 > 진화 재료 > 스택
-    cardScore(c) {
-      if (c.kind === 'evolve') return 120;
-      if (c.kind === 'weapon') {
-        const cur = this.weapons[c.id] || 0;
-        const hasPair = (this.passives[WEAPONS[c.id].pair] || 0) > 0;
-        let s = cur * 4;
-        if (cur >= 4 && hasPair) s += 100;
-        if (cur === 0 && Object.keys(this.weapons).length < 6) s += 26;
-        if (c.id === this.hero.startWeapon) s += 8;
-        return s;
-      }
-      if (c.kind === 'passive') {
-        const cur = this.passives[c.id] || 0;
-        const enables = Object.keys(this.weapons).some((wid) => WEAPONS[wid].pair === c.id && (this.weapons[wid] || 0) >= 5 && !this.evolved[wid]);
-        return cur * 3 + (enables ? 90 : 0) + (cur === 0 ? 4 : 0);
-      }
-      return 1;
     }
 
     openLevelUp() {
@@ -4996,14 +5535,9 @@
       }
       if (!pool.length) pool = [{ kind: 'heal', id: 'heal' }];
 
-      let best = -1;
-      let bestIdx = -1;
-      pool.forEach((c, i) => {
-        const s = this.cardScore(c);
-        if (s > best) { best = s; bestIdx = i; }
-      });
       box.classList.remove('picked-all');
-      box.innerHTML = pool.map((c, i) => this.levelCardHTML(c, i, i === bestIdx && best > 0)).join('');
+      // v28: ⭐ 추천은 진화 임박 카드에만
+      box.innerHTML = pool.map((c, i) => this.levelCardHTML(c, i, this.isEvoImminent(c))).join('');
 
       const ribbon = document.querySelector('#levelup-modal .modal-ribbon');
       if (ribbon) {
@@ -5111,7 +5645,7 @@
       checkArcanaUnlocks();
 
       const arcLine = this.arcanas.length
-        ? `<div class="go-note">${t('go.arcana', { list: this.arcanas.map((id) => { const a = getArcana(id); return a ? `${a.icon}${L(a)}` : id; }).join(' · ') })}</div>`
+        ? `<div class="go-note">${t('go.runes', { list: this.arcanas.map((id) => { const a = getArcana(id); return a ? `${a.icon}${L(a)}` : id; }).join(' · ') })}</div>`
         : '';
       // v23: 생존 시간 티어 (브론즈~마스터) — 다음 티어까지 남은 시간을 함께 보여준다
       const bestForTier = Math.max(save.bestTime || 0, save.endlessBest || 0);
@@ -5133,6 +5667,12 @@
         <div class="go-stat"><span>${t('go.sCombo')}</span><b>x${this.comboMax || 0}</b></div>
         <div class="go-stat"><span>${t('go.sReward')}</span><b>+${earnedCoins} 🪙</b><span>💎 +${this.runGems}</span></div>
         <div class="go-tier">${tierBadge}${tierNext}</div>
+        <div class="go-coins" id="go-coins">
+          <span class="gc-label">${t('go.coinsTitle')}</span>
+          <b class="gc-val" id="go-coin-val">+0</b>
+          <span class="gc-bit b1">🪙</span><span class="gc-bit b2">🪙</span><span class="gc-bit b3">🪙</span><span class="gc-bit b4">🪙</span>
+        </div>
+        <div class="go-nextup" id="go-nextup">${this.nextUpgradeText(save)}</div>
         ${clearLine}
         ${dailyLine}
         ${this.endless ? `<div class="go-note endless">∞ ${t('go.endlessBest', { t: fmtTime(save.endlessBest || 0) })}</div>` : ''}
@@ -5170,8 +5710,37 @@
         }
       }
       $('gameover-modal').classList.remove('hidden');
+      this.playCoinReveal(earnedCoins);
       this.renderQuickUpgrade();
       dashUI(null);
+    }
+
+    // v28: 결과 화면 코인 수령 연출 (카운트업 + 코인 팝) & 「다음 강화까지 N코인」
+    playCoinReveal(coins) {
+      const el = $('go-coin-val');
+      if (!el) return;
+      SFX.playGem();
+      const t0 = performance.now();
+      const dur = 720;
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / dur);
+        const eased = 1 - Math.pow(1 - k, 2);
+        el.textContent = `+${Math.round(coins * eased).toLocaleString()}`;
+        if (k < 1) requestAnimationFrame(step);
+        else el.textContent = `+${coins.toLocaleString()}`;
+      };
+      requestAnimationFrame(step);
+    }
+
+    nextUpgradeText(save) {
+      const opts = UPGRADES.map((it) => {
+        const lv = save.upgrades[it.k] || 0;
+        return { it, lv, isMax: lv >= it.max, cost: it.base + lv * it.step };
+      }).filter((o) => !o.isMax).sort((a, b) => a.cost - b.cost);
+      if (!opts.length) return t('go.maxUp');
+      const gap = Math.max(0, opts[0].cost - save.coins);
+      if (gap <= 0) return t('go.readyUp');
+      return t('go.nextUp', { n: gap.toLocaleString() });
     }
 
     // v25: 결과 화면 원클릭 영구 강화 — 방금 번 코인으로 바로
@@ -5179,6 +5748,8 @@
       const el = $('go-quickup');
       if (!el) return;
       const save = getSave();
+      const nu = $('go-nextup');
+      if (nu) nu.textContent = this.nextUpgradeText(save);
       const opts = UPGRADES.map((it) => {
         const lv = save.upgrades[it.k] || 0;
         return { it, lv, isMax: lv >= it.max, cost: it.base + lv * it.step };
@@ -5320,32 +5891,18 @@
 
   // ---------- 시작 & 부활/로비 복귀 ----------
   function beginBattle(daily = false) {
-    // 판 시작 전 아르카나 변주 카드 3지선다 (v24: 해금된 카드만 뽑기에 들어간다)
+    // 판 시작 전 팔레트 룬 선택 (첫 3판은 모달을 건너뛰고 자동 적용)
     const saveNow = getSave();
     checkArcanaUnlocks();
     const unlocked = arcanaPool(saveNow);
-    const pool = Phaser.Utils.Array.Shuffle(unlocked.slice()).slice(0, 3);
-    const lockedCount = ARCANA.length - unlocked.length;
+    const totalRuns = saveNow.totalRuns || 0;
     const box = $('arcana-choices');
-    $('arcana-ribbon').textContent = t('arcana.ribbon');
-    $('arcana-sub').textContent = t('arcana.sub') + (lockedCount > 0 ? ` · ${t('arcana.lockedNote', { n: lockedCount })}` : '');
-    $('btn-arcana-skip').textContent = t('arcana.skip');
-    box.innerHTML = pool.map((a) => `
-      <button class="arcana-card" data-id="${a.id}">
-        <div class="choice-ico">${a.icon}</div>
-        <div class="choice-info">
-          <h3>${L(a)}</h3>
-          <p>${L(a, 'desc')}</p>
-        </div>
-      </button>
-    `).join('') + (lockedCount > 0
-      ? `<div class="arcana-locked-row">${arcanaLockedRow(saveNow)}</div>`
-      : '');
-    $('arcana-modal').classList.remove('hidden');
 
     const startBattle = () => {
       runDaily = daily;
       $('arcana-modal').classList.add('hidden');
+      saveNow.totalRuns = (saveNow.totalRuns || 0) + 1;
+      persist();
       fadeTransition(() => {
         $('lobby-ui').classList.add('hidden');
         $('hud-ui').classList.remove('hidden');
@@ -5355,6 +5912,39 @@
         g.scene.start('BattleScene');
       });
     };
+
+    // v28: 첫 3판 보호 — 룬 모달 없이 시작 룬 1장 자동 적용
+    if (!daily && totalRuns < 3) {
+      const starters = unlocked.filter((a) => a.unlock && a.unlock.type === 'start');
+      const src = starters.length ? starters : unlocked;
+      const pick = src.length ? src[Math.floor(Math.random() * src.length)] : null;
+      runArcanas = pick ? [pick.id] : [];
+      SFX.playPop();
+      if (pick) showToast(t('rune.autoApplied', { name: L(pick) }));
+      startBattle();
+      return;
+    }
+
+    const pool = Phaser.Utils.Array.Shuffle(unlocked.slice()).slice(0, 3);
+    const lockedCount = ARCANA.length - unlocked.length;
+    $('arcana-ribbon').textContent = t('rune.ribbon');
+    $('arcana-sub').textContent = t('rune.sub')
+      + (totalRuns === 3 ? ` · ${t('rune.unlockNotice')}` : '')
+      + (lockedCount > 0 ? ` · ${t('rune.lockedNote', { n: lockedCount })}` : '');
+    $('btn-arcana-skip').textContent = t('rune.skip');
+    box.innerHTML = pool.map((a) => `
+      <button class="arcana-card ${a.kind === 'dark' ? 'dark' : ''}" data-id="${a.id}">
+        <div class="choice-ico">${a.icon}</div>
+        <div class="choice-info">
+          <h3>${L(a)}${a.kind === 'dark' ? ` <span class="ar-kind-tag">${t('rune.darkTag')}</span>` : ''}</h3>
+          <p>${L(a, 'desc')}</p>
+        </div>
+      </button>
+    `).join('') + (lockedCount > 0
+      ? `<div class="arcana-locked-row">${arcanaLockedRow(saveNow)}</div>`
+      : '');
+    $('arcana-modal').classList.remove('hidden');
+
     box.querySelectorAll('.arcana-card').forEach((btn) => {
       btn.onclick = () => {
         runArcanas = [btn.dataset.id];
@@ -5504,6 +6094,45 @@
         siege: !!s.siege1Done, breakables: s.breakables ? s.breakables.countActive() : 0,
       };
     },
+    // v28 QA: 난이도 곡선 · 엘리트 · 루프 · 물감통
+    stageLevel: () => (activeScene ? activeScene.stageLevel() : -1),
+    hpScale: () => (activeScene ? +activeScene.stageHpScale().toFixed(3) : 0),
+    spdScale: () => (activeScene ? +activeScene.stageSpdScale().toFixed(3) : 0),
+    spawnElite: (type) => { if (!activeScene) return null; const e = activeScene.spawnElite(type); return { type: e.eliteType, hp: Math.round(e.hp), spd: Math.round(e.spd), tint: e.eliteTint }; },
+    eliteRaid: () => { if (activeScene) activeScene.eliteRaid(); },
+    chestRush: () => { if (activeScene) activeScene.chestRush(); },
+    wave: () => { if (activeScene) activeScene.spawnWave(); },
+    setElapsed: (sec) => { if (activeScene) activeScene.elapsed = sec; },
+    grantCan: () => { if (activeScene) activeScene.activateSplashCan(); return activeScene ? activeScene.canDur : 0; },
+    canState: () => (activeScene ? { active: activeScene.canActive(), dur: activeScene.canDur, left: +Math.max(0, activeScene.canUntil - activeScene.elapsed).toFixed(1), zones: activeScene.canZones ? activeScene.canZones.length : 0, done: activeScene.canZonesDone || 0 } : null),
+    loopState: () => (activeScene ? { trail: activeScene.loopTrail.length, count: activeScene.loopCount || 0, hit: activeScene.hitLoop || null } : null),
+    spawnMobNear: (dx, dy, hpMul) => (activeScene ? activeScene.spawnMobAt(activeScene.player.x + (dx || 0), activeScene.player.y + (dy || 0), { hpMul: hpMul === undefined ? 0.01 : hpMul }) : null),
+    // 실제 updateLoopTrail 경로로 고리를 그려 닫힘 폭발을 검증
+    simLoop: (r, steps) => {
+      const sc = activeScene;
+      if (!sc) return null;
+      const rad = r || 130;
+      const n = steps || 64;
+      const before = sc.loopCount || 0;
+      const hx = sc.player.x, hy = sc.player.y;
+      let now = sc.time.now + 10;
+      sc.loopTrail.length = 0;
+      sc.loopCdUntil = 0;
+      for (let i = 0; i <= n; i++) {
+        const a = (Math.PI * 2 * i) / n + (i > n - 6 ? 0.25 : 0);
+        sc.player.x = hx + Math.cos(a) * rad;
+        sc.player.y = hy + Math.sin(a) * rad;
+        now += 16;
+        sc.updateLoopTrail(now, 0.016);
+      }
+      sc.player.x = hx; sc.player.y = hy;
+      return { before, after: sc.loopCount || 0, hit: sc.hitLoop || null, trail: sc.loopTrail.length };
+    },
+    enemiesOnPoint: (x, y) => (activeScene ? activeScene.enemies.getChildren().filter((e) => e.active && Math.abs(e.x - x) < 30 && Math.abs(e.y - y) < 30).length : -1),
+    playerPos: () => (activeScene ? { x: activeScene.player.x, y: activeScene.player.y } : null),
+    grantArcana: (id) => { if (activeScene) activeScene.applyArcana(id); },
+    pause: () => { if (activeScene) { activeScene.paused = true; activeScene.physics.pause(); } },
+    resume: () => { if (activeScene) { activeScene.paused = false; activeScene.physics.resume(); } },
   };
 
   renderLobby();
