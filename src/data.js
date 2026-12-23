@@ -823,13 +823,15 @@ window.GameData = (() => {
 
   const KEY = 'color_splash_save_v3';
   let save = null;
+  // v27: 기본값은 반드시 깊은 복사로 시작한다 (얕은 복사면 새 세이브가 DEFAULT_SAVE의 배열/객체를 그대로 바꿔 버린다)
+  const freshSave = () => JSON.parse(JSON.stringify(DEFAULT_SAVE));
 
   const load = () => {
     try {
       const raw = localStorage.getItem(KEY) || localStorage.getItem('color_splash_save_v1');
-      save = raw ? { ...DEFAULT_SAVE, ...JSON.parse(raw) } : { ...DEFAULT_SAVE };
+      save = raw ? { ...freshSave(), ...JSON.parse(raw) } : freshSave();
     } catch {
-      save = { ...DEFAULT_SAVE };
+      save = freshSave();
     }
     // v24: 아르카나 해금 목록 마이그레이션 (기본 3종은 항상 포함)
     if (!Array.isArray(save.arcanaUnlocked)) save.arcanaUnlocked = ARCANA_STARTERS.slice();
@@ -847,7 +849,7 @@ window.GameData = (() => {
 
   const persist = () => {
     if (!save) load();
-    localStorage.setItem(KEY, JSON.stringify(save));
+    try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* 저장소가 막힌 브라우저에서도 게임은 계속된다 */ }
   };
 
   // v19: 세이브 백업/복원 (Base64 코드 · 기기 변경·초기화 대비)
@@ -867,7 +869,7 @@ window.GameData = (() => {
     try {
       const obj = JSON.parse(decodeURIComponent(escape(atob(raw))));
       if (!obj || typeof obj !== 'object' || !Array.isArray(obj.unlocked)) return false;
-      save = { ...DEFAULT_SAVE, ...obj };
+      save = { ...freshSave(), ...obj };
       if (!save.unlocked.length) save.unlocked = ['pipi'];
       if (!save.heroLevels || typeof save.heroLevels !== 'object') save.heroLevels = { ...DEFAULT_SAVE.heroLevels };
       if (!save.upgrades || typeof save.upgrades !== 'object') save.upgrades = { ...DEFAULT_SAVE.upgrades };
