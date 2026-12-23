@@ -136,6 +136,9 @@
   // 정적 HTML 텍스트(data-i18n) 적용
   function applyStaticText() {
     I18N.apply();
+    // v27: 전투 전에도 피버 라벨이 현재 언어로 맞춰져 있게 (영문 기기에서 '피버 0%' 잔여 제거)
+    const feverEl = document.getElementById('hud-fever-text');
+    if (feverEl) feverEl.textContent = t('hud.fever', { p: 0 });
   }
 
   // 화면 가운데 느낌표 경고
