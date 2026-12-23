@@ -3801,7 +3801,7 @@
           this.runGems += bonusGems;
           this.save.coins += bonusCoins;
           persist();
-          if (rewards) rewards.insertAdjacentHTML('beforeend', `<div class="chest-row ${tier >= 3 ? 'big' : ''}">${t('bt.chestCoins', { g: bonusGems })} · 🪙 +${bonusCoins}</div>`);
+          if (rewards) rewards.insertAdjacentHTML('beforeend', `<div class="chest-row ${tier >= 3 ? 'big' : ''}">${t('bt.chestCoins', { g: bonusGems, c: bonusCoins })}</div>`);
           if (okBtn) okBtn.disabled = false;
           SFX.playFever();
           this.updateHUD();
@@ -4203,7 +4203,7 @@
         if (proj.freeze) {
           enemy.frozenUntil = Math.max(enemy.frozenUntil || 0, this.time.now + proj.freeze);
           enemy.setTint(0x7dd3fc);
-          this.time.delayedCall(160, () => enemy.active && enemy.clearTint());
+          this.time.delayedCall(160, () => enemy.active && this.refreshEnemyTint(enemy));
           this.fxRing(enemy.x, enemy.y, 12, 0x7dd3fc, { dur: 240, width: 3, scale: 2.2, depth: 12 });
         }
         this.fxSpark(proj.x, proj.y, 0xfff3c4, 4, { speed: 120, life: 0.2, r: 3.5 });
@@ -4235,6 +4235,14 @@
       }
     }
 
+    // v27: 피격 화이트 플래시·눈덩이 빙결이 끝난 뒤 원래 색(엘리트=금색, 빙결 중=하늘색)으로 되돌린다
+    refreshEnemyTint(e) {
+      if (!e || !e.active) return;
+      if (e.frozenUntil && this.time.now < e.frozenUntil) e.setTint(0x7dd3fc);
+      else if (e.isElite) e.setTint(0xffd400);
+      else e.clearTint();
+    }
+
     damageEnemy(e, dmg, srcX, srcY, knock = 0) {
       if (!e.active) return;
       const nowMs = this.time.now;
@@ -4246,7 +4254,7 @@
       // v24: 화이트 플래시 — 맞은 순간 1~2프레임 하얗게 번쩍인다
       e.setTintFill(0xffffff);
       if (e.flashTimer) e.flashTimer.remove(false);
-      e.flashTimer = this.time.delayedCall(crit ? 85 : 55, () => { if (e.active) e.clearTint(); });
+      e.flashTimer = this.time.delayedCall(crit ? 85 : 55, () => { if (e.active) this.refreshEnemyTint(e); });
 
       // v24: 히트스톱 — 크리티컬·강타·보스 피격 순간 짧게 멈춰 손맛을 준다 (쿨다운으로 답답함 방지)
       if (!this.hitstopCooldownAt || nowMs > this.hitstopCooldownAt) {
@@ -5030,8 +5038,11 @@
         $('levelup-modal').classList.add('hidden');
         this._lvPicking = false;
         this._lvCards = null;
-        this.paused = false;
-        this.physics.resume();
+        // v27: 카드 선택 직후 장면이 이미 끝났다면(중단·재시작) 예전 씬의 일시정지를 풀지 않는다
+        if (this.scene && this.scene.isActive()) {
+          this.paused = false;
+          this.physics.resume();
+        }
       }, 300);
     }
 
