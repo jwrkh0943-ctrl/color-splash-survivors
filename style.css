@@ -2359,7 +2359,7 @@ html, body {
 .shop-notice span { display: block; font-size: 10.5px; color: #64748b; line-height: 1.45; }
 
 /* HUD 물감통 타이머 바 */
-.can-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.can-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; padding-right: 100px; }
 .can-wrap { flex: 1; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.55); border: 1.5px solid rgba(30,27,75,0.6); overflow: hidden; }
 .can-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ffd400, #ff8a00, #ff4d8d); transition: width 0.12s linear; }
 .can-label { font-size: 8.5px; color: #fff; background: rgba(20,16,56,0.62); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
