@@ -1,10 +1,12 @@
 // 한/영 다국어(i18n) 엔진 — 브라우저 언어 자동 감지 + 로비 전환 버튼
 window.I18N = (() => {
-  const LANG_KEY = 'color_splash_lang';
+  // v27: 수동 선택 전용 키. 예전 키(color_splash_lang)는 자동 저장된 값이 남아
+  //      해외 기기에서 한국어로 고정되는 일이 있어 더 이상 읽지 않는다.
+  const LANG_KEY = 'color_splash_lang_v2';
 
   const DICT = {
     ko: {
-      'intro.badge': 'GRAND EDITION v26.0',
+      'intro.badge': 'GRAND EDITION v27.0',
       'intro.sub': '💥 필드 오브젝트 · 🎰 잭팟 상자 · 💨 회피 대시!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 화면을 터치하면 메인 BGM과 함께 시작됩니다!',
@@ -50,7 +52,7 @@ window.I18N = (() => {
       'menu.help': '플레이 안내',
       'menu.helpOpen': '보기',
       'menu.helpBody': '이동: 화면을 드래그 · 무기는 자동 발사<br/>대시: Space / Shift · 모바일 우하단 💨 버튼 (짧은 무적 회피)<br/>레벨업: 웃긴 무기·패시브 3개 중 1개 선택<br/>진화: 무기 Lv.5 + 짝꿍 패시브를 보유하면 초월 진화!<br/>필드: 물감 항아리·선물 상자를 부수면 간식·자석·폭탄·코인이 나와요<br/>목표: 먹물을 피해 최대한 오래 살아남고 바닥을 칠하세요',
-      'menu.version': '컬러 스플래시 서바이버 · v26.0 GRAND EDITION',
+      'menu.version': '컬러 스플래시 서바이버 · v27.0 GRAND EDITION',
       'menu.backup': '데이터 백업',
       'menu.backupHint': '내보내기 / 불러오기',
       'backup.desc': '아래 코드를 복사해 두면 기기를 바꾸거나 저장이 지워져도 그대로 복원할 수 있어요.',
@@ -286,7 +288,7 @@ window.I18N = (() => {
       'bt.secret': '🔮 비밀 해금: 대왕 사냥꾼! 💎+300',
       'bt.evolve': '🌟 초월 진화! {name}!',
       'bt.allMax': '🪙 모든 장비가 최대 레벨이에요! 보너스 보석 지급!',
-      'bt.chestCoins': '🪙 +150 코인 & 💎 +{g} 보석!',
+      'bt.chestCoins': '🪙 +{c} 코인 & 💎 +{g} 보석 보너스!',
       'bt.crit': 'CRIT',
       'bt.bonk': '뿅!',
       'bt.pop': '펑!',
@@ -403,7 +405,7 @@ window.I18N = (() => {
     },
 
     en: {
-      'intro.badge': 'GRAND EDITION v26.0',
+      'intro.badge': 'GRAND EDITION v27.0',
       'intro.sub': '💥 Field objects · 🎰 Jackpot chests · 💨 Dash!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 Tap the screen to start with the main theme!',
@@ -449,7 +451,7 @@ window.I18N = (() => {
       'menu.help': 'How to play',
       'menu.helpOpen': 'Show',
       'menu.helpBody': 'Move: drag the screen · Weapons fire automatically<br/>Dash: Space / Shift, or the 💨 button bottom-right on mobile (brief invincibility)<br/>Level up: pick 1 of 3 silly weapons or passives<br/>Evolution: hold Weapon Lv.5 + its partner passive<br/>Field: smash paint jars and gift boxes for snacks, magnets, bombs and coins<br/>Goal: dodge the ink, survive longer and paint the floor',
-      'menu.version': 'Color Splash Survivors · v26.0 GRAND EDITION',
+      'menu.version': 'Color Splash Survivors · v27.0 GRAND EDITION',
       'menu.backup': 'Data backup',
       'menu.backupHint': 'Export / Restore',
       'backup.desc': 'Copy the code below to restore your save after changing devices or clearing storage.',
@@ -684,7 +686,7 @@ window.I18N = (() => {
       'bt.secret': '🔮 Secret unlocked: King Hunter! 💎+300',
       'bt.evolve': '🌟 Evolution! {name}!',
       'bt.allMax': '🪙 Everything is maxed! Bonus gems granted!',
-      'bt.chestCoins': '🪙 +150 coins & 💎 +{g} gems!',
+      'bt.chestCoins': '🪙 +{c} coins & 💎 +{g} gems bonus!',
       'bt.crit': 'CRIT',
       'bt.bonk': 'Bonk!',
       'bt.pop': 'Pop!',
@@ -800,12 +802,29 @@ window.I18N = (() => {
     },
   };
 
+  // v27: 언어 우선순위 — URL(?lang=) > 사용자가 직접 고른 값 > 브라우저/기기 언어.
+  //      기기 언어가 한국어일 때만 ko, 그 밖의 모든 언어(de·ja·en·es·fr…)는 en.
   const detect = () => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('lang');
+      if (q === 'ko' || q === 'en') return q;
+    } catch (e) { /* ignore */ }
     try {
       const saved = localStorage.getItem(LANG_KEY);
       if (saved === 'ko' || saved === 'en') return saved;
     } catch (e) { /* ignore */ }
-    const nav = (navigator.language || navigator.userLanguage || 'ko').toLowerCase();
+    let nav = '';
+    try {
+      const list = (navigator.languages && navigator.languages.length)
+        ? navigator.languages
+        : [navigator.language || navigator.userLanguage || ''];
+      for (let i = 0; i < list.length; i++) {
+        const code = String(list[i] || '').toLowerCase();
+        if (!code) continue;
+        nav = code;
+        break;
+      }
+    } catch (e) { nav = ''; }
     return nav.startsWith('ko') ? 'ko' : 'en';
   };
 
@@ -853,6 +872,11 @@ window.I18N = (() => {
       el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria')));
     });
     if (document.documentElement) document.documentElement.lang = lang;
+    try {
+      document.title = lang === 'en'
+        ? 'Color Splash Survivors'
+        : '컬러 스플래시 서바이버 | Color Splash Survivors';
+    } catch (e) { /* ignore */ }
   };
 
   const setLang = (next) => {
