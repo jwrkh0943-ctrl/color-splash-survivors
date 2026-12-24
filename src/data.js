@@ -850,6 +850,174 @@ window.GameData = (() => {
 
   const PALETTE = [0xff4d8d, 0x00b4ff, 0xffd400, 0x10d998, 0xa855f7, 0xff7a00];
 
+  // ================= v32: 물감 코스튬 컬렉션 (#001~#016) =================
+  // 착용(외형)은 1개만 고르지만, '보유 효과'는 보유한 코스튬 전부가 계정에 영구 적용된다.
+  // 보유 효과 총합은 +15% 상한 — 넘으면 비례 축소해서 과금 차이가 게임을 망치지 않게 한다.
+  const COSTUME_BONUS_CAP = 15;
+  const COSTUME_STATS = {
+    atk: { ko: '공격력', en: 'Attack' },
+    area: { ko: '색칠 범위', en: 'Paint Area' },
+    gold: { ko: '골드', en: 'Gold' },
+  };
+  const COSTUMES = [
+    { id: 'c001', no: '#001', type: 'outfit', icon: '🎨', rarity: 'COMMON', name: '물감 앞치마', name_en: 'Paint Apron', desc: '아뜰리에 기본 유니폼! 물감이 튀어도 끄떡없어요.', desc_en: 'The atelier starter uniform! Splashes bounce right off.', bonus: { atk: 1 }, cost: 0, starter: true },
+    { id: 'c002', no: '#002', type: 'outfit', icon: '🍓', rarity: 'RARE', name: '딸기 물감 망토', name_en: 'Strawberry Paint Cape', desc: '딸기 물감을 머금은 폭신폭신 망토.', desc_en: 'A fluffy cape soaked in strawberry paint.', bonus: { gold: 2 }, cost: 600 },
+    { id: 'c003', no: '#003', type: 'outfit', icon: '🎩', rarity: 'RARE', name: '별빛 베레모', name_en: 'Starlight Beret', desc: '별가루가 반짝이는 화가 베레모.', desc_en: 'A painter beret dusted with starlight.', bonus: { area: 1 }, cost: 600 },
+    { id: 'c004', no: '#004', type: 'trail', icon: '🖌️', rarity: 'EPIC', name: '네온 붓자국', name_en: 'Neon Brush Trail', desc: '달릴 때마다 네온 붓자국이 번쩍번쩍!', desc_en: 'Every dash leaves a glowing neon brush mark!', bonus: { atk: 2 }, cost: 1000 },
+    { id: 'c005', no: '#005', type: 'frame', icon: '👑', rarity: 'LEGENDARY', name: '왕관 테두리', name_en: 'Crown Frame', desc: '주간 시즌 TOP 1%의 황금 왕관 테두리.', desc_en: 'The golden crown frame of the weekly TOP 1%.', bonus: { atk: 2, area: 1 }, cost: 1600 },
+    { id: 'c006', no: '#006', type: 'outfit', icon: '🌈', rarity: 'RARE', name: '무지개 스카프', name_en: 'Rainbow Scarf', desc: '무지개 일곱 빛깔이 흐르는 목도리.', desc_en: 'A scarf flowing with seven rainbow colors.', bonus: { gold: 2 }, cost: 600 },
+    { id: 'c007', no: '#007', type: 'outfit', icon: '☁️', rarity: 'COMMON', name: '구름 도화지 망토', name_en: 'Cloud Canvas Cape', desc: '몽글몽글 구름 도화지로 만든 망토.', desc_en: 'A cape made from fluffy cloud canvas.', bonus: { area: 1 }, cost: 300 },
+    { id: 'c008', no: '#008', type: 'outfit', icon: '🍋', rarity: 'RARE', name: '레몬 레인코트', name_en: 'Lemon Raincoat', desc: '상큼한 레몬빛 방수 코트.', desc_en: 'A zesty lemon-yellow raincoat.', bonus: { gold: 2 }, cost: 600 },
+    { id: 'c009', no: '#009', type: 'outfit', icon: '🍑', rarity: 'COMMON', name: '복숭아 털모자', name_en: 'Peach Pompom Hat', desc: '복숭아 솜방울이 달린 포근한 모자.', desc_en: 'A cozy hat topped with a peach pompom.', bonus: { area: 1 }, cost: 300 },
+    { id: 'c010', no: '#010', type: 'frame', icon: '☄️', rarity: 'EPIC', name: '유성 팔레트', name_en: 'Meteor Palette', desc: '유성 꼬리가 감도는 팔레트 테두리.', desc_en: 'A palette frame trailing a meteor tail.', bonus: { atk: 2 }, cost: 1000 },
+    { id: 'c011', no: '#011', type: 'frame', icon: '🍬', rarity: 'RARE', name: '사탕 유리구슬', name_en: 'Candy Glass Halo', desc: '반짝이는 사탕 유리구슬 후광.', desc_en: 'A shimmering candy-glass halo.', bonus: { gold: 2 }, cost: 600 },
+    { id: 'c012', no: '#012', type: 'outfit', icon: '🦋', rarity: 'EPIC', name: '수채화 날개', name_en: 'Watercolor Wings', desc: '물감이 번진 듯한 반투명 수채화 날개.', desc_en: 'Translucent watercolor wings that bloom like wet paint.', bonus: { area: 2 }, cost: 1000 },
+    { id: 'c013', no: '#013', type: 'trail', icon: '✨', rarity: 'EPIC', name: '번쩍 별가루 궤적', name_en: 'Sparkle Star Trail', desc: '지나간 자리에 별가루가 총총.', desc_en: 'Leaves a sprinkling of stardust in your wake.', bonus: { gold: 3 }, cost: 1000 },
+    { id: 'c014', no: '#014', type: 'outfit', icon: '🛡️', rarity: 'EPIC', name: '먹물 기사 갑옷', name_en: 'Ink Knight Armor', desc: '먹물을 튕겨내는 반짝이는 판금 갑옷.', desc_en: 'Shiny plate armor that shrugs off ink.', bonus: { atk: 2 }, cost: 1000 },
+    { id: 'c015', no: '#015', type: 'frame', icon: '👑', rarity: 'LEGENDARY', name: '무지개 물감 왕관', name_en: 'Rainbow Paint Crown', desc: '무지개 물감이 뚝뚝 떨어지는 전설의 왕관 테두리.', desc_en: 'A legendary crown frame dripping with rainbow paint.', bonus: { atk: 1, area: 1, gold: 1 }, cost: 1600 },
+    { id: 'c016', no: '#016', type: 'outfit', icon: '🌟', rarity: 'LEGENDARY', name: '아뜰리에 대장 망토', name_en: 'Atelier Captain Cape', desc: '아뜰리에 대장만 입는 별빛 망토.', desc_en: 'A starry cape worn only by the Atelier Captain.', bonus: { atk: 3 }, cost: 1600 },
+  ];
+  const ownedCostumesOf = (s) => {
+    const sv = s || save;
+    const owned = sv && Array.isArray(sv.costumesOwned) ? sv.costumesOwned.slice() : [];
+    if (!owned.includes('c001')) owned.unshift('c001');
+    return COSTUMES.filter((c) => owned.includes(c.id));
+  };
+  // 보유 효과 합산(상한 15%) — 전투력·전투 배율이 같은 함수를 쓴다
+  const costumeBonus = (save) => {
+    const owned = ownedCostumesOf(save);
+    let atk = 0, area = 0, gold = 0;
+    owned.forEach((c) => {
+      const b = c.bonus || {};
+      atk += Number(b.atk) || 0;
+      area += Number(b.area) || 0;
+      gold += Number(b.gold) || 0;
+    });
+    const raw = atk + area + gold;
+    const k = raw > COSTUME_BONUS_CAP ? COSTUME_BONUS_CAP / raw : 1;
+    const r1 = (v) => Math.round(v * k * 10) / 10;
+    return {
+      ownedCount: owned.length,
+      raw, cap: COSTUME_BONUS_CAP,
+      total: Math.round(Math.min(raw, COSTUME_BONUS_CAP) * 10) / 10,
+      atk: r1(atk), area: r1(area), gold: r1(gold),
+    };
+  };
+
+  // ================= v32: 오프라인 라벨 랭킹 (로컬 시즌 50인) =================
+  // 서버(D1)가 붙기 전까지는 '명시적으로 오프라인'인 로컬 라이벌 보드만 보여준다(실제 유저인 척 금지).
+  // 라이벌 50명은 고정 시드로 만들고, 주간 시즌 점수만 주차 키로 다시 흔들린다.
+  const rngFrom = (seed) => {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  const hashStr = (str) => {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  };
+  const RIVAL_PRE_KO = ['솜사탕', '딸기', '레몬', '하늘', '무지개', '별빛', '복숭아', '구름', '민트', '바닐라', '체리', '포도', '초코', '버터', '마시멜로', '네온', '유성', '사파이어', '루비', '황금', '보석', '수채화', '파스텔', '크레용', '젤리'];
+  const RIVAL_PRE_EN = ['Cotton Candy', 'Strawberry', 'Lemon', 'Sky', 'Rainbow', 'Starlight', 'Peach', 'Cloud', 'Mint', 'Vanilla', 'Cherry', 'Grape', 'Choco', 'Butter', 'Marshmallow', 'Neon', 'Meteor', 'Sapphire', 'Ruby', 'Golden', 'Jewel', 'Watercolor', 'Pastel', 'Crayon', 'Jelly'];
+  const RIVAL_SUF_KO = ['화가', '붓요정', '팔레트', '대장', '장인', '예술가'];
+  const RIVAL_SUF_EN = ['Painter', 'Brush Sprite', 'Palette', 'Captain', 'Artisan', 'Artist'];
+  const RIVAL_TITLES = [
+    { max: 1, ko: '👑 왕관 랭커', en: '👑 Crown Ranker' },
+    { max: 3, ko: '🌈 무지개 장인', en: '🌈 Rainbow Master' },
+    { max: 6, ko: '🏅 아뜰리에 랭커', en: '🏅 Atelier Ranker' },
+    { max: 15, ko: '🎨 물감 달인', en: '🎨 Paint Expert' },
+    { max: 30, ko: '🖌️ 색칠 고수', en: '🖌️ Coloring Pro' },
+    { max: 50, ko: '🌱 견습 화가', en: '🌱 Apprentice' },
+  ];
+  const rivalTitleFor = (pos) => RIVAL_TITLES.find((x) => pos <= x.max) || RIVAL_TITLES[RIVAL_TITLES.length - 1];
+  const RIVALS = (() => {
+    const rnd = rngFrom(0xC0FFEE);
+    const pool = [];
+    for (let p = 0; p < RIVAL_PRE_KO.length; p++) for (let s = 0; s < RIVAL_SUF_KO.length; s++) pool.push([p, s]);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp; }
+    const out = [];
+    for (let i = 0; i < 50; i++) {
+      const [p, s] = pool[i];
+      const tt = i / 49;
+      const base = 520 * Math.pow(560, 1 - tt);
+      const jit = 0.9 + rnd() * 0.2;
+      const power = Math.max(300, Math.round((base * jit) / 10) * 10);
+      const hero = HEROES[Math.floor(rnd() * HEROES.length)] || HEROES[0];
+      const costume = COSTUMES[Math.floor(rnd() * COSTUMES.length)] || COSTUMES[0];
+      const cleared = Math.max(1, 6 - Math.floor(i / 9));
+      const st = STAGES[cleared - 1] || STAGES[0];
+      const bestTime = (st.clearTime || 180) + Math.floor(rnd() * 45);
+      const paint = Math.min(78, 34 + Math.floor(rnd() * 40));
+      const title = rivalTitleFor(i + 1);
+      out.push({
+        id: `r${String(i + 1).padStart(2, '0')}`,
+        name: `${RIVAL_PRE_KO[p]} ${RIVAL_SUF_KO[s]}`,
+        name_en: `${RIVAL_PRE_EN[p]} ${RIVAL_SUF_EN[s]}`,
+        title: title.ko, title_en: title.en,
+        heroId: hero.id, costumeId: costume.id,
+        power,
+        cleared, stageIdx: cleared - 1, bestTime, paint,
+        stageScore: cleared * 100000 + bestTime * 10 + paint,
+        weekBase: Math.round((120 + 6800 * Math.pow(1 - i / 50, 1.6)) * (0.85 + rnd() * 0.3)),
+      });
+    }
+    // 전투력 내림차순으로 정렬한 뒤 칭호를 최종 순위 기준으로 다시 붙인다 (1위 = 👑 왕관 랭커)
+    out.sort((a, b) => b.power - a.power);
+    out.forEach((r, idx) => { const tt = rivalTitleFor(idx + 1); r.title = tt.ko; r.title_en = tt.en; r.rosterPos = idx + 1; });
+    return out;
+  })();
+  // 주간 시즌 점수는 주차 키로 결정적 재배치(같은 주엔 새로고침해도 동일)
+  const rivalWeekPoints = (rival, wk) => {
+    const h = hashStr(`${rival.id}|${wk}`);
+    const j = 0.72 + (h % 1000) / 1000 * 0.56; // 0.72 ~ 1.28
+    return Math.round(rival.weekBase * j);
+  };
+
+  // ================= v32: 시즌 패스 (2트랙 · 30레벨 · 4주 시즌) =================
+  const PASS_XP_PER_LEVEL = 100;
+  const PASS_MAX_LEVEL = 30;
+  const PASS_REWARDS = Array.from({ length: PASS_MAX_LEVEL }, (_, i) => {
+    const lv = i + 1;
+    const free = { coins: 120 + lv * 12 };
+    if (lv % 5 === 0) free.gems = 30 + lv * 2;
+    if (lv % 10 === 0) free.ticket = 1;
+    const premium = { gems: 40 + lv * 3 };
+    if (lv % 5 === 0) premium.coins = 300 + lv * 20;
+    if (lv === 10) premium.costume = 'c003';
+    if (lv === 20) premium.costume = 'c012';
+    if (lv === 30) premium.costume = 'c015';
+    return { level: lv, free, premium };
+  });
+  // 주간(월요일 00:00 리셋) · 시즌 패스(4주 블록) 날짜 계산 — 기기 로컬 시간 기준
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const mondayStart = (d = new Date()) => {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const dow = (x.getDay() + 6) % 7;
+    x.setDate(x.getDate() - dow);
+    return x;
+  };
+  const weekKeyOf = (d = new Date()) => {
+    const m = mondayStart(d);
+    return `${m.getFullYear()}-${pad2(m.getMonth() + 1)}-${pad2(m.getDate())}`;
+  };
+  const PASS_EPOCH = new Date(2026, 0, 5); // 2026-01-05 월요일
+  const passSeasonInfo = (d = new Date()) => {
+    const m = mondayStart(d);
+    const weeks = Math.floor(Math.round((m.getTime() - PASS_EPOCH.getTime()) / 86400000) / 7);
+    const block = Math.floor(weeks / 4);
+    const start = new Date(PASS_EPOCH.getFullYear(), PASS_EPOCH.getMonth(), PASS_EPOCH.getDate() + block * 28);
+    const end = new Date(PASS_EPOCH.getFullYear(), PASS_EPOCH.getMonth(), PASS_EPOCH.getDate() + (block + 1) * 28);
+    return { key: `P${block}`, number: block + 1, start, end };
+  };
+  const nextWeekReset = (d = new Date()) => {
+    const m = mondayStart(d);
+    return new Date(m.getFullYear(), m.getMonth(), m.getDate() + 7);
+  };
+
   // ================= v31: 🎨 전투력 — 단일 공식 =================
   // 로비·결과·뽑기·강화 어디서나 같은 값(powerOf)을 쓴다. 과장 없이 실제 성장을 그대로 곱으로 합성한다.
   //   전투력 = 1000
@@ -859,6 +1027,7 @@ window.GameData = (() => {
   //     × 팔레트 룬(1+해금룬×0.03)
   //     × 생존 티어(1+티어단계×0.10)
   //     × 비밀(1+개수×0.03) × VIP(1.15) × 광고제거 부스트(1.10)
+  //     × v32 코스튬 보유 효과(1 + 보유효과 총합/100, 상한 +15%)
   const powerOf = (s) => {
     const save = s || getSave();
     const hero = HEROES.find((h) => h.id === save.selectedHero) || HEROES[0];
@@ -879,7 +1048,8 @@ window.GameData = (() => {
     const runeMul = 1 + runeN * 0.03;
     const tierMul = 1 + tierStep * 0.10;
     const extraMul = (1 + secN * 0.03) * (save.vipActive ? 1.15 : 1) * (save.noAdsBoost ? 1.10 : 1);
-    const raw = 1000 * heroMul * labMul * wepMul * runeMul * tierMul * extraMul;
+    const costumeMul = 1 + costumeBonus(save).total / 100;
+    const raw = 1000 * heroMul * labMul * wepMul * runeMul * tierMul * extraMul * costumeMul;
     return Math.max(1, Math.round(raw));
   };
   // 한글 단위(만·억·조·경) / 영문 단위(K·M·B·T·Qa) — 툴팁에는 3자리 콤마 원문을 병기한다
@@ -965,6 +1135,19 @@ window.GameData = (() => {
     autoEquipUsed: false,
     guideStep: 0,
     guideSkipped: false,
+    // v32: 코스튬 보유효과 · 랭킹 · 빠른 색칠 · 시즌 패스 · 2배속 · 광고 슬롯
+    costumesOwned: ['c001'],
+    costumeEquipped: 'c001',
+    clearedStages: [],
+    stageBest: {},
+    battleSpeed: 1,
+    quickTickets: 0,
+    quickClearDate: '',
+    quickClearUsed: 0,
+    seasonWeek: { key: '', points: 0, claimed: false },
+    pass: { key: '', xp: 0, claimedFree: [], claimedPrem: [] },
+    rankSeen: { power: 0, stage: 0, week: 0 },
+    freeAdGachaDate: '',
   };
 
   const KEY = 'color_splash_save_v3';
@@ -998,6 +1181,29 @@ window.GameData = (() => {
       // v31 이전 세이브: 이미 충분히 플레이했으면 가이드를 다시 띄우지 않는다
       save.guideStep = ((save.totalRuns || 0) >= 5 || (save.stageClears || 0) >= 1 || (save.bestTime || 0) >= 120) ? 5 : 0;
     }
+    // v32: 신규 세이브 필드 마이그레이션 (기존 세이브는 깨지지 않게 기본값 보정)
+    if (!Array.isArray(save.costumesOwned)) save.costumesOwned = ['c001'];
+    if (!save.costumesOwned.includes('c001')) save.costumesOwned.unshift('c001');
+    if (typeof save.costumeEquipped !== 'string' || !COSTUMES.some((c) => c.id === save.costumeEquipped)) save.costumeEquipped = 'c001';
+    if (!Array.isArray(save.clearedStages)) save.clearedStages = [];
+    if ((save.stageClears || 0) >= 1 && !save.clearedStages.includes('meadow')) save.clearedStages.push('meadow');
+    if (!save.stageBest || typeof save.stageBest !== 'object' || Array.isArray(save.stageBest)) save.stageBest = {};
+    save.battleSpeed = save.battleSpeed === 2 ? 2 : 1;
+    if (typeof save.quickTickets !== 'number') save.quickTickets = 0;
+    if (typeof save.quickClearUsed !== 'number') save.quickClearUsed = 0;
+    if (typeof save.quickClearDate !== 'string') save.quickClearDate = '';
+    if (!save.seasonWeek || typeof save.seasonWeek !== 'object') save.seasonWeek = { key: '', points: 0, claimed: false };
+    if (!save.pass || typeof save.pass !== 'object') save.pass = { key: '', xp: 0, claimedFree: [], claimedPrem: [] };
+    if (!Array.isArray(save.pass.claimedFree)) save.pass.claimedFree = [];
+    if (!Array.isArray(save.pass.claimedPrem)) save.pass.claimedPrem = [];
+    if (!save.rankSeen || typeof save.rankSeen !== 'object') save.rankSeen = { power: 0, stage: 0, week: 0 };
+    if (typeof save.freeAdGachaDate !== 'string') save.freeAdGachaDate = '';
+    // 주간 시즌 · 시즌 패스 · 빠른 색칠 일일 한도 리셋
+    const wkNow = weekKeyOf();
+    if (save.seasonWeek.key !== wkNow) save.seasonWeek = { key: wkNow, points: 0, claimed: false };
+    const psNow = passSeasonInfo();
+    if (save.pass.key !== psNow.key) save.pass = { key: psNow.key, xp: 0, claimedFree: [], claimedPrem: [] };
+    if (save.quickClearDate !== dateKey()) { save.quickClearDate = dateKey(); save.quickClearUsed = 0; }
     // 이미 조건을 달성한 카드는 첫 실행 시 함께 열어 준다
     ARCANA.forEach((a) => {
       if (save.arcanaUnlocked.includes(a.id)) return;
@@ -1035,9 +1241,23 @@ window.GameData = (() => {
       if (!save.unlocked.length) save.unlocked = ['pipi'];
       if (!save.heroLevels || typeof save.heroLevels !== 'object') save.heroLevels = { ...DEFAULT_SAVE.heroLevels };
       if (!save.upgrades || typeof save.upgrades !== 'object') save.upgrades = { ...DEFAULT_SAVE.upgrades };
-      ['questClaims', 'secretsUnlocked', 'discoveredMobs', 'discoveredWeapons', 'discoveredArcanas', 'unlockedStages', 'passClaims', 'trialPacks', 'arcanaUnlocked'].forEach((k) => {
+      ['questClaims', 'secretsUnlocked', 'discoveredMobs', 'discoveredWeapons', 'discoveredArcanas', 'unlockedStages', 'passClaims', 'trialPacks', 'arcanaUnlocked', 'costumesOwned', 'clearedStages'].forEach((k) => {
         if (!Array.isArray(save[k])) save[k] = [];
       });
+      if (!save.costumesOwned.includes('c001')) save.costumesOwned.unshift('c001');
+      if (!Array.isArray(save.clearedStages)) save.clearedStages = [];
+      if (!save.stageBest || typeof save.stageBest !== 'object') save.stageBest = {};
+      if (!save.seasonWeek || typeof save.seasonWeek !== 'object') save.seasonWeek = { key: weekKeyOf(), points: 0, claimed: false };
+      if (!save.pass || typeof save.pass !== 'object') save.pass = { key: passSeasonInfo().key, xp: 0, claimedFree: [], claimedPrem: [] };
+      if (!Array.isArray(save.pass.claimedFree)) save.pass.claimedFree = [];
+      if (!Array.isArray(save.pass.claimedPrem)) save.pass.claimedPrem = [];
+      if (!save.rankSeen || typeof save.rankSeen !== 'object') save.rankSeen = { power: 0, stage: 0, week: 0 };
+      save.battleSpeed = save.battleSpeed === 2 ? 2 : 1;
+      save.quickTickets = Math.max(0, Number(save.quickTickets) || 0);
+      save.quickClearUsed = Math.max(0, Number(save.quickClearUsed) || 0);
+      if (typeof save.quickClearDate !== 'string') save.quickClearDate = dateKey();
+      if (typeof save.freeAdGachaDate !== 'string') save.freeAdGachaDate = '';
+      if (typeof save.costumeEquipped !== 'string' || !COSTUMES.some((c) => c.id === save.costumeEquipped)) save.costumeEquipped = 'c001';
       if (!save.unlockedStages.includes('meadow')) save.unlockedStages.unshift('meadow');
       if (!save.discoveredWeapons.includes('hammer')) save.discoveredWeapons.push('hammer');
       save.coins = Math.max(0, Number(save.coins) || 0);
@@ -1081,9 +1301,24 @@ window.GameData = (() => {
     getStage: (id) => STAGES.find((s) => s.id === id) || STAGES[0],
     getArcana: (id) => ARCANA.find((a) => a.id === id) || null,
     powerOf,
+    calcCombatPower: powerOf,
     fmtPower,
     fmtPowerFull,
     heroScore,
     bestHeroFor,
+    COSTUMES,
+    COSTUME_BONUS_CAP,
+    COSTUME_STATS,
+    ownedCostumesOf,
+    costumeBonus,
+    RIVALS,
+    RIVAL_TITLES,
+    rivalWeekPoints,
+    PASS_XP_PER_LEVEL,
+    PASS_MAX_LEVEL,
+    PASS_REWARDS,
+    weekKeyOf,
+    passSeasonInfo,
+    nextWeekReset,
   };
 })();

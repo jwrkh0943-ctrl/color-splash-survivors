@@ -1,11 +1,17 @@
 (() => {
-  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, ARCANA, ARCANA_STARTERS, arcanaProgress, arcanaUnlocked: isArcanaUnlocked, UPGRADES, HYPER, PALETTE, TIERS, tierFor, nextTier, getSave, persist, getHero, getStage, getArcana, getDailyChallenge, dateKey, exportCode, importCode, powerOf, fmtPower, fmtPowerFull, heroScore, bestHeroFor } = window.GameData;
+  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, ARCANA, ARCANA_STARTERS, arcanaProgress, arcanaUnlocked: isArcanaUnlocked, UPGRADES, HYPER, PALETTE, TIERS, tierFor, nextTier, getSave, persist, getHero, getStage, getArcana, getDailyChallenge, dateKey, exportCode, importCode, powerOf, fmtPower, fmtPowerFull, heroScore, bestHeroFor, COSTUMES, COSTUME_BONUS_CAP, COSTUME_STATS, ownedCostumesOf, costumeBonus, RIVALS, RIVAL_TITLES, rivalWeekPoints, PASS_XP_PER_LEVEL, PASS_MAX_LEVEL, PASS_REWARDS, weekKeyOf, passSeasonInfo, nextWeekReset } = window.GameData;
   const Billing = window.Billing;
   const SFX = window.SoundFX;
   const I18N = window.I18N;
   const HeroArt = window.HeroArt;
   const t = (key, vars) => I18N.t(key, vars);
   const L = (obj, field = 'name') => I18N.L(obj, field);
+
+  // ================= v32: Safe Mode 스위치 (승인 후 1줄로 ON) =================
+  // 실제 Google Play 결제·AdMob SDK 호출은 프로덕션 승인 전까지 OFF 로 둔다.
+  // 승인 후: SAFE_MODE = false / ADS_ENABLED = true 로 바꾸고, src/billing.js 의 BILLING_LIVE·ADS_LIVE 를 켜면 된다.
+  const SAFE_MODE = true;   // true = 심사 안전 모드(프리미엄 시즌 패스 잠금 · 미리보기)
+  const ADS_ENABLED = false; // true = 보상형 광고 슬롯(부활 · 골드 2배 · 무료 뽑기) 활성
 
   // v22: 스테이지 맵 2.8배 확장 (1800 → 3000, 면적 기준 2.78배)
   const WORLD = 3000;
@@ -176,6 +182,9 @@
   let heroQty = '1';           // 영웅 레벨업 수량
   let mergeIncludeHigh = false; // 일괄 합성: EPIC·LEGENDARY 중복 포함 여부(기본 잠금)
   let gachaLast = null;        // 마지막 뽑기 결과(가챠 드로어에 요약 표시)
+  // v32: 랭킹 탭 · 카운트다운 타이머
+  let rankTab = 'power';       // 'power' | 'stage' | 'week'
+  let seasonTimer = null;
 
   // 하단 토스트 안내
   function showToast(msg) {
@@ -365,7 +374,7 @@
     const selLv = save.heroLevels[selH.id] || 1;
     const canHero = save.coins >= selLv * 100;
     const canUpg = canAffordAnyUpgrade(save);
-    const canShop = (!save.starterClaimed) || (!save.noAdsBoost) || claimablePassCount(save) > 0 || !save.dailyClaimed;
+    const canShop = (!save.starterClaimed) || (!save.noAdsBoost) || claimablePassCount(save) > 0 || !save.dailyClaimed || passClaimableFree(save) > 0;
     const canPull = save.gems >= 100;
     const dots = { 'dot-hero': canHero, 'dot-upgrade': canUpg, 'dot-shop': canShop };
     Object.keys(dots).forEach((id) => {
@@ -373,7 +382,7 @@
       if (el) el.classList.toggle('hidden', !dots[id]);
     });
     const moreDot = $('more-dot');
-    if (moreDot) moreDot.classList.toggle('hidden', !(hasClaimableQuest(save) || !save.dailyClaimed || canPull || claimablePassCount(save) > 0));
+    if (moreDot) moreDot.classList.toggle('hidden', !(hasClaimableQuest(save) || !save.dailyClaimed || canPull || claimablePassCount(save) > 0 || passClaimableFree(save) > 0));
   }
 
   function fmtTime(sec) {
@@ -501,6 +510,7 @@
 
   function renderLobby() {
     const save = getSave();
+    ensureSeasonRollover(save); // v32: 주간 시즌 · 시즌 패스 · 빠른 색칠 일일 한도 리셋
     advanceGuide(save); // v31: 달성한 가이드 목표를 먼저 보상 처리(보유 재화 표시 전)
     checkStageAutoUnlock(save);
     $('val-coins').textContent = save.coins.toLocaleString();
@@ -570,6 +580,7 @@
     renderPowerBadge();
     renderGuide(save);
     updateLobbyDots(save);
+    updateLobbyCostume(save); // v32: 착용 코스튬 배지/테두리
 
     const langBtn = $('btn-lang');
     if (langBtn) langBtn.textContent = t('lobby.lang');
@@ -705,6 +716,7 @@
 
   window.addEventListener('langchange', () => {
     applyStaticText();
+    applyAdSlotLabels();
     renderLobby();
     if (activeScene && activeScene.scene && activeScene.scene.isActive()) activeScene.updateHUD();
     if (!$('drawer-modal').classList.contains('hidden') && currentDrawerTab) {
@@ -715,6 +727,7 @@
   // ---------- 드로어 (뽑기 / 상점 / 성장 / 패스) ----------
   function openDrawer(tab) {
     const save = getSave();
+    clearSeasonTimer();
     if (tab === 'vip' || tab === 'pass' || tab === 'passbundle') { shopTab = 'passbundle'; tab = 'shop'; }
     if (tab === 'gems') { shopTab = 'gems'; tab = 'shop'; }
     const modal = $('drawer-modal');
@@ -724,6 +737,22 @@
     modal.classList.remove('hidden');
     // v18 UI 다이어트: 진입점만 통합 (상점 ← 광고제거·VIP·패스 / 기록 ← 퀘스트·도감·비밀)
     if (tab === 'quest' || tab === 'codex' || tab === 'secret') { recordTab = tab; tab = 'records'; }
+    // v32: 랭킹 · 코스튬 · 시즌 패스 드로어
+    if (tab === 'ranking') {
+      title.textContent = t('drawer.rankingTitle');
+      renderRanking(save, body);
+      return;
+    }
+    if (tab === 'costumes') {
+      title.textContent = t('drawer.costumesTitle');
+      renderCostumes(save, body);
+      return;
+    }
+    if (tab === 'seasonpass') {
+      title.textContent = t('drawer.passTitle');
+      renderSeasonPass(save, body);
+      return;
+    }
     if (tab === 'records') {
       title.textContent = t('drawer.recordsTitle');
       renderRecords(save, body);
@@ -781,21 +810,27 @@
       ` + endlessRow + STAGES.map((st) => {
         const unlocked = save.unlockedStages.includes(st.id);
         const selected = save.selectedStage === st.id;
+        const cleared = (save.clearedStages || []).includes(st.id);
+        const qc = quickClearInfo(save);
+        const qcEmpty = qc.left <= 0 && qc.tickets <= 0;
         const state = unlocked ? t('stages.unlocked') : L(st, 'unlockText');
         return `
           <div class="pick-card ${selected ? 'on' : ''} ${unlocked ? '' : 'locked'}">
             <div class="shop-row">
               <div>
-                <h4 class="pick-title">${st.icon} Stage ${st.num} · ${L(st)}<span class="st-dur">⏱ ${t('stage.durBadge', { m: Math.round((st.clearTime || 120) / 60) })}</span></h4>
+                <h4 class="pick-title">${st.icon} Stage ${st.num} · ${L(st)}<span class="st-dur">⏱ ${t('stage.durBadge', { m: Math.round((st.clearTime || 120) / 60) })}</span>${cleared ? `<span class="st-cleared">${t('qc.clearedTag')}</span>` : ''}</h4>
                 <p class="pick-desc">${L(st, 'desc')}</p>
                 <p class="pick-gimmick">${t('stage.gimmickTag', { name: L(st, 'gimmickName') })}</p>
                 <p class="pick-desc dim">${L(st, 'gimmickDesc')}</p>
                 <p class="pick-meta">${t('stages.enemy', { e: st.enemyMult, r: st.rewardMult, state })} · ${t('stage.clearInfo', { t: fmtTime(st.clearTime || 120) })}</p>
               </div>
-              ${unlocked
-                ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} st-pick" data-id="${st.id}">${selected ? t('stages.selected') : t('stages.pick')}</button>`
-                : `<button class="btn-cartoon btn-yellow st-unlock" data-id="${st.id}" data-cost="${st.skipGems}">${t('stages.skip', { g: st.skipGems })}</button>`
-              }
+              <div class="st-actions">
+                ${unlocked
+                  ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} st-pick" data-id="${st.id}">${selected ? t('stages.selected') : t('stages.pick')}</button>`
+                  : `<button class="btn-cartoon btn-yellow st-unlock" data-id="${st.id}" data-cost="${st.skipGems}">${t('stages.skip', { g: st.skipGems })}</button>`
+                }
+                ${unlocked && cleared ? `<button class="st-qc${qcEmpty ? ' empty' : ''}" data-id="${st.id}" type="button">${t('qc.btn')}<small>${qc.left > 0 ? t('qc.left', { n: qc.left }) : `⚡${qc.tickets}`}</small></button>` : ''}
+              </div>
             </div>
           </div>
         `;
@@ -832,6 +867,10 @@
           save.selectedStage = b.dataset.id;
           persist(); SFX.playFever(); renderLobby(); openDrawer('stages');
         };
+      });
+      // v32: ⚡ 빠른 색칠 — 이미 클리어한 스테이지를 1탭으로
+      body.querySelectorAll('.st-qc').forEach((b) => {
+        b.onclick = () => { SFX.playPop(); doQuickClear(b.dataset.id); };
       });
     } else if (tab === 'upgrade') {
       title.textContent = t('drawer.upgradeTitle');
@@ -921,6 +960,7 @@
       ${gems < 100 ? `<p class="gacha-warn">${t('gacha.needShort', { cost: 100 })}</p>` : ''}
       ${renderGachaResult()}
       <p class="gacha-rate">${t('gacha.rateShort')}</p>
+      ${renderGachaAdSlot(save)}
     `;
     const st = $('gacha-skip-toggle');
     if (st) st.onclick = () => {
@@ -939,6 +979,9 @@
       if (n < 1) return alert(t('gacha.need', { cost: 100 }));
       runGacha(n, gachaCostFor(n), body);
     };
+    // v32: 보상형 광고 슬롯 ③ — 무료 뽑기 1회/일 (Safe Mode 에서는 미리보기)
+    const gAd = $('btn-gacha-ad');
+    if (gAd) gAd.onclick = () => handleFreeAdGacha(body);
   }
 
   // ---------- 영웅 드로어 (추천 장착 · 일괄 합성 · +1/+10/최대 강화) ----------
@@ -1400,11 +1443,16 @@
   function renderMore(save, body) {
     const dailyDone = !!save.dailyClaimed;
     const dot = (on) => (on ? `<i class="mr-badge">${t('more.readyDot')}</i>` : '');
+    const cb = costumeBonus(save);
+    const passReady = passClaimableFree(save);
     body.innerHTML = `
       <div class="menu-list">
         <button class="menu-row" id="more-records"><span>📜 ${t('more.records')}</span><b>${t('more.recordsHint')}${dot(hasClaimableQuest(save))}</b></button>
         <button class="menu-row" id="more-daily"><span>🎁 ${t('more.daily')}</span><b>${dailyDone ? t('more.dailyDone') : t('more.dailyReady')}${dot(!dailyDone)}</b></button>
         <button class="menu-row" id="more-gacha"><span>🎟️ ${t('more.gacha')}</span><b>${t('more.gachaHint')}</b></button>
+        <button class="menu-row" id="more-ranking"><span>🏆 ${t('more.ranking')}</span><b>${t('more.rankingHint')}</b></button>
+        <button class="menu-row" id="more-costumes"><span>👗 ${t('more.costumes')}</span><b>${t('more.costumesHint', { n: cb.total, owned: cb.ownedCount, total: COSTUMES.length })}</b></button>
+        <button class="menu-row" id="more-seasonpass"><span>🎫 ${t('more.seasonpass')}</span><b>${t('more.seasonpassHint', { lv: passLevelOf(save), n: passReady })}${dot(passReady > 0)}</b></button>
         <button class="menu-row" id="more-stages"><span>🗺️ ${t('more.stages')}</span><b>${t('more.stagesHint')}</b></button>
         <button class="menu-row" id="more-menu"><span>⚙️ ${t('more.menu')}</span><b>${t('more.menuHint')}</b></button>
       </div>`;
@@ -1423,6 +1471,9 @@
       openDrawer('records');
     };
     $('more-gacha').onclick = () => { SFX.playPop(); openDrawer('gacha'); };
+    $('more-ranking').onclick = () => { SFX.playPop(); rankTab = 'power'; openDrawer('ranking'); };
+    $('more-costumes').onclick = () => { SFX.playPop(); openDrawer('costumes'); };
+    $('more-seasonpass').onclick = () => { SFX.playPop(); openDrawer('seasonpass'); };
     $('more-stages').onclick = () => { SFX.playPop(); openDrawer('stages'); };
     $('more-menu').onclick = () => { SFX.playPop(); openDrawer('menu'); };
   }
@@ -1871,12 +1922,610 @@
     };
   });
   $('btn-close-drawer').onclick = () => {
+    clearSeasonTimer();
     $('drawer-modal').classList.add('hidden');
     if (goBackToGameover) {
       goBackToGameover = false;
       $('gameover-modal').classList.remove('hidden');
     }
   };
+
+  // ======================================================================
+  // v32.0 — 랭킹 3탭 · 코스튬 보유효과 · ⚡빠른 색칠 · 2배속 · 시즌 패스 · 보상형 광고 슬롯
+  // ======================================================================
+
+  // ---------- 시즌 공통 (주간 리셋 · 시즌 패스 · 빠른 색칠 일일 한도) ----------
+  function ensureSeasonRollover(save) {
+    const wk = weekKeyOf();
+    if (!save.seasonWeek || typeof save.seasonWeek !== 'object') save.seasonWeek = { key: wk, points: 0, claimed: false };
+    if (save.seasonWeek.key !== wk) save.seasonWeek = { key: wk, points: 0, claimed: false };
+    const ps = passSeasonInfo();
+    if (!save.pass || typeof save.pass !== 'object') save.pass = { key: ps.key, xp: 0, claimedFree: [], claimedPrem: [] };
+    if (save.pass.key !== ps.key) save.pass = { key: ps.key, xp: 0, claimedFree: [], claimedPrem: [] };
+    if (!Array.isArray(save.pass.claimedFree)) save.pass.claimedFree = [];
+    if (!Array.isArray(save.pass.claimedPrem)) save.pass.claimedPrem = [];
+    if (save.quickClearDate !== dateKey()) { save.quickClearDate = dateKey(); save.quickClearUsed = 0; }
+    return save;
+  }
+  // 스테이지 클리어·완주·빠른 색칠로 주간 시즌 점수 + 시즌 패스 XP 적립
+  function awardSeason(save, pts, passXp) {
+    ensureSeasonRollover(save);
+    save.seasonWeek.points = Math.max(0, (save.seasonWeek.points || 0) + Math.max(0, Math.round(pts || 0)));
+    save.pass.xp = Math.max(0, Math.min(PASS_MAX_LEVEL * PASS_XP_PER_LEVEL, (save.pass.xp || 0) + Math.max(0, Math.round(passXp || 0))));
+  }
+  const passLevelOf = (save) => {
+    const xp = (save.pass && save.pass.xp) || 0;
+    return Math.max(0, Math.min(PASS_MAX_LEVEL, Math.floor(xp / PASS_XP_PER_LEVEL)));
+  };
+  const passXpInLevel = (save) => Math.max(0, Math.min(PASS_XP_PER_LEVEL, ((save.pass && save.pass.xp) || 0) % PASS_XP_PER_LEVEL));
+  function passClaimableFree(save) {
+    const lv = passLevelOf(save);
+    const claimed = (save.pass && save.pass.claimedFree) || [];
+    let n = 0;
+    for (let l = 1; l <= lv; l++) if (!claimed.includes(l)) n++;
+    return n;
+  }
+  function quickClearInfo(save) {
+    if (save.quickClearDate !== dateKey()) { save.quickClearDate = dateKey(); save.quickClearUsed = 0; }
+    const used = Math.max(0, Math.min(3, Number(save.quickClearUsed) || 0));
+    return { used, left: 3 - used, max: 3, tickets: Math.max(0, Number(save.quickTickets) || 0) };
+  }
+  function fmtCountdown(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const d = Math.floor(total / 86400);
+    const h = Math.floor((total % 86400) / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const hms = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return d > 0 ? (I18N.isEn ? `${d}d ${hms}` : `${d}일 ${hms}`) : hms;
+  }
+  function clearSeasonTimer() {
+    if (seasonTimer) { clearInterval(seasonTimer); seasonTimer = null; }
+  }
+
+  // ---------- 코스튬 (보유 효과 · 외형 착용) ----------
+  function costumeBonusText(c) {
+    const b = (c && c.bonus) || {};
+    const parts = [];
+    if (b.atk) parts.push(t('cost.atk', { n: b.atk }));
+    if (b.area) parts.push(t('cost.area', { n: b.area }));
+    if (b.gold) parts.push(t('cost.gold', { n: b.gold }));
+    return parts.join(' · ');
+  }
+  function updateLobbyCostume(save) {
+    const badge = $('hero-costume-badge');
+    const wrap = document.querySelector('.hero-preview-wrap');
+    const c = COSTUMES.find((x) => x.id === save.costumeEquipped) || COSTUMES[0];
+    if (badge) {
+      badge.classList.remove('hidden');
+      badge.innerHTML = `${c.icon} ${L(c)}`;
+      badge.title = `${t('cost.type.' + c.type)} · ${costumeBonusText(c)}`;
+    }
+    if (wrap) wrap.classList.toggle('has-frame', c.type === 'frame');
+  }
+  function renderCostumes(save, body) {
+    if (!Array.isArray(save.costumesOwned)) save.costumesOwned = ['c001'];
+    if (!save.costumesOwned.includes('c001')) save.costumesOwned.unshift('c001');
+    const cb = costumeBonus(save);
+    const cards = COSTUMES.map((c) => {
+      const isOwned = save.costumesOwned.includes(c.id);
+      const equipped = save.costumeEquipped === c.id;
+      let btn;
+      if (equipped) btn = `<button class="cost-btn on" type="button" disabled>${t('cost.equipped')}</button>`;
+      else if (isOwned) btn = `<button class="cost-btn equip" data-id="${c.id}" type="button">${t('cost.equip')}</button>`;
+      else btn = `<button class="cost-btn buy" data-id="${c.id}" type="button">${t('cost.buy', { cost: c.cost.toLocaleString() })}</button>`;
+      return `<div class="cost-card ${isOwned ? 'owned' : 'locked'} ${equipped ? 'equipped' : ''}">
+        <span class="cost-no">${c.no}</span>
+        <span class="cost-rar r-${c.rarity}">${c.rarity}</span>
+        <span class="cost-emoji">${c.icon}</span>
+        <span class="cost-name">${L(c)}</span>
+        <span class="cost-type">${t('cost.type.' + c.type)}</span>
+        <span class="cost-bonus">${costumeBonusText(c)}</span>
+        ${btn}
+      </div>`;
+    }).join('');
+    const w = cb.cap > 0 ? Math.min(100, Math.round((cb.total / cb.cap) * 100)) : 0;
+    body.innerHTML = `
+      <div class="cost-summary">
+        <div class="cs-top"><span class="cs-title">${t('cost.bonusTitle')}</span><span class="cs-val">${t('cost.bonusVal', { n: cb.total, cap: cb.cap })}</span></div>
+        <div class="cost-bar"><i style="width:${w}%"></i></div>
+        <div class="cost-chips">
+          <span class="cost-chip">${t('cost.atk', { n: cb.atk })}</span>
+          <span class="cost-chip">${t('cost.area', { n: cb.area })}</span>
+          <span class="cost-chip">${t('cost.gold', { n: cb.gold })}</span>
+          ${cb.total >= cb.cap ? `<span class="cost-chip max">${t('cost.maxBonus')}</span>` : ''}
+        </div>
+        <p class="cost-note">${t('cost.bonusNote')}</p>
+      </div>
+      <div class="cost-ownedline"><span>${t('cost.catalog')}</span><span>${t('cost.ownedCount', { n: cb.ownedCount, total: COSTUMES.length })}</span></div>
+      <div class="cost-grid">${cards}</div>
+    `;
+    body.querySelectorAll('.cost-btn.equip').forEach((b) => {
+      b.onclick = () => {
+        const c = COSTUMES.find((x) => x.id === b.dataset.id);
+        if (!c || !save.costumesOwned.includes(c.id)) return;
+        save.costumeEquipped = c.id;
+        persist(); SFX.playPop();
+        showToast(t('cost.equippedToast', { name: L(c) }));
+        updateLobbyCostume(save);
+        renderCostumes(save, body);
+      };
+    });
+    body.querySelectorAll('.cost-btn.buy').forEach((b) => {
+      b.onclick = () => {
+        const c = COSTUMES.find((x) => x.id === b.dataset.id);
+        if (!c || save.costumesOwned.includes(c.id)) return;
+        if (save.gems < c.cost) { SFX.playHit(); alert(t('cost.needGems', { cost: c.cost.toLocaleString() })); return; }
+        const prev = powerOf(save);
+        save.gems -= c.cost;
+        save.costumesOwned.push(c.id);
+        persist();
+        SFX.playUnlock();
+        const nowBonus = costumeBonus(save);
+        showToast(t('cost.bought', { name: L(c), n: nowBonus.total }));
+        refreshPower(prev);
+        renderLobby();
+        renderCostumes(save, body);
+      };
+    });
+  }
+
+  // ---------- 랭킹 (오프라인 라이벌 보드 · 로컬 시즌 50인) ----------
+  function playerStageInfo(save) {
+    return {
+      cleared: (save.clearedStages || []).length,
+      bestTime: Math.floor(save.bestTime || 0),
+      paint: Math.max(0, Math.round(save.bestPaint || 0)),
+    };
+  }
+  const playerStageScore = (save) => {
+    const ps = playerStageInfo(save);
+    return ps.cleared * 100000 + ps.bestTime * 10 + ps.paint;
+  };
+  const playerWeekPoints = (save) => Math.max(0, Math.round((save.seasonWeek && save.seasonWeek.points) || 0));
+  function rankValueOf(tab, save) {
+    if (tab === 'stage') return playerStageScore(save);
+    if (tab === 'week') return playerWeekPoints(save);
+    return powerOf(save);
+  }
+  function rivalValueOf(tab, r, wk) {
+    if (tab === 'stage') return r.stageScore;
+    if (tab === 'week') return rivalWeekPoints(r, wk);
+    return r.power;
+  }
+  function tierOfRank(rank, total) {
+    if (rank <= Math.max(1, Math.ceil(total * 0.01))) return 't1';
+    if (rank <= Math.max(1, Math.ceil(total * 0.10))) return 't10';
+    return 'join';
+  }
+  function buildRanking(tab, save) {
+    ensureSeasonRollover(save);
+    const wk = weekKeyOf();
+    const myVal = rankValueOf(tab, save);
+    const entries = RIVALS.map((r, i) => ({ kind: 'rival', id: r.id, rival: r, val: rivalValueOf(tab, r, wk), tie: i }));
+    entries.push({ kind: 'me', id: 'me', val: myVal, tie: 999 });
+    entries.sort((a, b) => b.val - a.val || a.tie - b.tie);
+    entries.forEach((e, i) => { e.rank = i + 1; });
+    const myRank = entries.find((e) => e.kind === 'me').rank;
+    return { tab, entries, myRank, total: entries.length, myVal, wk };
+  }
+  function weekPanelHtml(save, data, myTier) {
+    const next = nextWeekReset();
+    const msLeft = Math.max(0, next.getTime() - Date.now());
+    const claimed = !!(save.seasonWeek && save.seasonWeek.claimed);
+    const tiers = [
+      { id: 't1', name: t('rank.tier1'), desc: t('rank.tier1D') },
+      { id: 't10', name: t('rank.tier10'), desc: t('rank.tier10D') },
+      { id: 'join', name: t('rank.tierJoin'), desc: t('rank.tierJoinD') },
+    ];
+    return `
+      <div class="wk-count"><span>⏳ ${t('rank.resetIn')}</span><b id="wk-countdown" data-deadline="${next.getTime()}">${fmtCountdown(msLeft)}</b></div>
+      <div class="wk-tiers">${tiers.map((x) => `<div class="wk-tier ${x.id === myTier ? 'mine' : ''}"><b>${x.name}</b><span>${x.desc}</span>${x.id === myTier ? `<em>${t('rank.myTier')}</em>` : ''}</div>`).join('')}</div>
+      <div class="wk-claim-row">
+        <button class="btn-cartoon ${claimed ? '' : 'btn-pink'}" id="btn-week-claim" type="button" ${claimed ? 'disabled' : ''}>${claimed ? t('rank.claimed') : t('rank.claim')}</button>
+        <p class="wk-note">${t('rank.previewNote')}</p>
+      </div>`;
+  }
+  function claimWeeklyReward(rank, total) {
+    const save = getSave();
+    ensureSeasonRollover(save);
+    if (save.seasonWeek.claimed) { showToast(t('rank.claimed')); return; }
+    const prev = powerOf(save);
+    let rewardTxt = '';
+    const tier = tierOfRank(rank, total);
+    if (tier === 't1') {
+      if (!save.costumesOwned.includes('c005')) { save.costumesOwned.push('c005'); rewardTxt = t('rank.tier1D'); }
+      else { save.gems += 150; rewardTxt = '💎 150'; }
+    } else if (tier === 't10') {
+      save.gems += 100; rewardTxt = '💎 100';
+    } else {
+      save.coins += 300; save.gems += 30; rewardTxt = '🪙 300 + 💎 30';
+    }
+    save.seasonWeek.claimed = true;
+    persist();
+    SFX.playFever();
+    showToast(t('rank.claimToast', { r: rewardTxt }));
+    refreshPower(prev);
+    renderLobby();
+    if (currentDrawerTab === 'ranking') renderRanking(save, $('drawer-body'));
+  }
+  function renderRanking(save, body) {
+    clearSeasonTimer();
+    ensureSeasonRollover(save);
+    const tab = rankTab;
+    const data = buildRanking(tab, save);
+    const seen = save.rankSeen || (save.rankSeen = { power: 0, stage: 0, week: 0 });
+    const prevSeen = Number(seen[tab]) || 0;
+    const delta = prevSeen > 0 ? prevSeen - data.myRank : 0; // 양수 = 지난 방문보다 순위 상승
+    if (prevSeen !== data.myRank) { seen[tab] = data.myRank; persist(); }
+    const seg = segBar([
+      { id: 'power', label: t('rank.tabPower') },
+      { id: 'stage', label: t('rank.tabStage') },
+      { id: 'week', label: t('rank.tabWeek') },
+    ], tab);
+    const myHero = getHero(save.selectedHero);
+    const myCos = COSTUMES.find((c) => c.id === save.costumeEquipped) || COSTUMES[0];
+    const myTier = tierOfRank(data.myRank, data.total);
+    const ps = playerStageInfo(save);
+    const myValLabel = tab === 'power' ? `🎨 ${fmtPower(data.myVal)}` : tab === 'stage' ? `${ps.cleared}/6` : `⭐ ${data.myVal.toLocaleString()}`;
+    const mySub = tab === 'power'
+      ? `${L(myHero)} · ${myCos.icon} ${L(myCos)}`
+      : tab === 'stage'
+        ? (ps.cleared > 0 ? t('rank.stageLine', { n: ps.cleared, t: fmtTime(ps.bestTime), p: ps.paint }) : t('rank.stageNone'))
+        : `${t('rank.pctTop', { p: Math.max(1, Math.ceil((data.myRank / data.total) * 100)) })} · ${t('rank.weekPts', { n: data.myVal.toLocaleString() })}`;
+    const subForRival = (r) => {
+      if (tab === 'power') return `${L(r, 'title')} · ${L(getHero(r.heroId))}`;
+      if (tab === 'stage') return `${L(r, 'title')} · ${t('rank.stageLine', { n: r.cleared, t: fmtTime(r.bestTime), p: r.paint })}`;
+      return `${L(r, 'title')} · ⭐ ${rivalWeekPoints(r, data.wk).toLocaleString()}`;
+    };
+    const valForRival = (r) => {
+      if (tab === 'power') return `🎨 ${fmtPower(r.power)}`;
+      if (tab === 'stage') return `${r.cleared}/6`;
+      return `⭐ ${rivalWeekPoints(r, data.wk).toLocaleString()}`;
+    };
+    const rowFor = (e) => {
+      const isMe = e.kind === 'me';
+      const rank = e.rank;
+      const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : rank;
+      const cls = `rank-row ${isMe ? 'me' : 'rival'}${rank <= 3 ? ' top' + rank : ''}`;
+      if (isMe) {
+        return `<div class="${cls}">
+          <span class="rank-pos">${medal}</span>
+          <img class="rank-ava" src="${myHero.img}" alt="" />
+          <div class="rank-info"><div class="rank-name">${L(myHero)} <i>${t('rank.me')}</i></div><div class="rank-sub">${mySub}</div></div>
+          <div class="rank-val">${myValLabel}</div>
+        </div>`;
+      }
+      const r = e.rival;
+      const h = getHero(r.heroId);
+      return `<button class="${cls}" data-rid="${r.id}" type="button">
+        <span class="rank-pos">${medal}</span>
+        <img class="rank-ava" src="${h.img}" alt="" />
+        <div class="rank-info"><div class="rank-name">${L(r)}</div><div class="rank-sub">${subForRival(r)}</div></div>
+        <div class="rank-val">${valForRival(r)}</div>
+      </button>`;
+    };
+    body.innerHTML = seg + `
+      <div class="rank-notice"><b>🏆 ${t('rank.offline')}</b><small>${t('rank.offlineSub')}</small></div>
+      <div class="rank-mycard">
+        <div class="rmc-pos">${t('rank.rankN', { n: data.myRank })}<small>${t('rank.ofTotal', { total: data.total })}</small></div>
+        <div class="rmc-mid">
+          <div class="rmc-name">${L(myHero)} <i>${t('rank.me')}</i></div>
+          <div class="rmc-sub">${mySub}</div>
+        </div>
+        <div class="rmc-val">${myValLabel}<br/><span class="rmc-delta ${delta > 0 ? 'up' : ''}">${delta > 0 ? t('rank.up', { n: delta }) : t('rank.same')}</span></div>
+      </div>
+      ${tab === 'week' ? weekPanelHtml(save, data, myTier) : ''}
+      <div class="rank-list">${data.entries.map(rowFor).join('')}</div>
+      <p class="rank-more">👆 ${t('rank.inspectHint')}</p>
+    `;
+    body.querySelectorAll('.rank-row.rival').forEach((b) => {
+      b.onclick = () => { SFX.playPop(); openRivalModal(b.dataset.rid); };
+    });
+    if (tab === 'week') {
+      const cd = $('wk-countdown');
+      if (cd) {
+        const deadline = Number(cd.dataset.deadline);
+        seasonTimer = setInterval(() => {
+          const el = document.getElementById('wk-countdown');
+          if (!el) { clearSeasonTimer(); return; }
+          el.textContent = fmtCountdown(Math.max(0, deadline - Date.now()));
+        }, 1000);
+      }
+      const claimBtn = $('btn-week-claim');
+      if (claimBtn) claimBtn.onclick = () => claimWeeklyReward(data.myRank, data.total);
+    }
+    bindSeg(body, (id) => { rankTab = id; renderRanking(save, body); });
+  }
+  function openRivalModal(rid) {
+    const r = RIVALS.find((x) => x.id === rid);
+    if (!r) return;
+    const wk = weekKeyOf();
+    const hero = getHero(r.heroId);
+    const cos = COSTUMES.find((c) => c.id === r.costumeId) || COSTUMES[0];
+    const weekPts = rivalWeekPoints(r, wk);
+    $('rival-title').textContent = t('rank.inspect.title');
+    $('rival-body').innerHTML = `
+      <div class="rival-hero">
+        <img class="rival-ava" src="${hero.img}" alt="" />
+        <div class="rival-meta">
+          <h3 class="rival-name">${L(r)}</h3>
+          <span class="rival-title-pill">${L(r, 'title')}</span><br/>
+          <span class="rival-offline">${t('rank.inspect.offlineTag')}</span>
+          <div class="rival-heropow">🎨 ${t('rank.powerLabel')} ${fmtPower(r.power)} <small>(${fmtPowerFull(r.power)})</small></div>
+        </div>
+      </div>
+      <div class="rival-sec">
+        <h3>${t('rank.inspect.title2')}</h3>
+        <div class="rival-row"><span>${t('rank.inspect.hero')}</span><b>${L(hero)}</b></div>
+        <div class="rival-row"><span>${t('rank.inspect.costume')}</span><b>${cos.icon} ${L(cos)} (${t('cost.type.' + cos.type)})</b></div>
+      </div>
+      <div class="rival-sec">
+        <h3>${t('rank.inspect.record')}</h3>
+        <div class="rival-row"><span>${t('rank.inspect.cleared')}</span><b>${t('rank.stagesN', { n: r.cleared })}</b></div>
+        <div class="rival-row"><span>${t('rank.inspect.bestStage')}</span><b>Stage ${r.cleared} · ${L(getStage(STAGES[r.stageIdx].id))}</b></div>
+        <div class="rival-row"><span>${t('rank.inspect.bestTime')}</span><b>${fmtTime(r.bestTime)}</b></div>
+        <div class="rival-row"><span>${t('rank.inspect.paint')}</span><b>${r.paint}%</b></div>
+      </div>
+      <div class="rival-sec">
+        <h3>${t('rank.inspect.week')}</h3>
+        <div class="rival-row"><span>${t('rank.tabWeek')}</span><b>⭐ ${weekPts.toLocaleString()}</b></div>
+      </div>`;
+    $('rival-modal').classList.remove('hidden');
+  }
+
+  // ---------- 시즌 패스 (2트랙 · 30레벨 · Safe Mode 프리미엄 잠금) ----------
+  function passRewardLabel(r) {
+    if (!r) return '';
+    const parts = [];
+    if (r.coins) parts.push(`🪙 ${r.coins}`);
+    if (r.gems) parts.push(`💎 ${r.gems}`);
+    if (r.ticket) parts.push(`⚡ ${r.ticket}`);
+    if (r.costume) { const c = COSTUMES.find((x) => x.id === r.costume); if (c) parts.push(`${c.icon} ${L(c)}`); }
+    return parts.join(' ');
+  }
+  function grantPassReward(save, r) {
+    if (!r) return;
+    if (r.coins) save.coins += r.coins;
+    if (r.gems) save.gems += r.gems;
+    if (r.ticket) save.quickTickets = Math.max(0, (Number(save.quickTickets) || 0) + r.ticket);
+    if (r.costume && !save.costumesOwned.includes(r.costume)) save.costumesOwned.push(r.costume);
+  }
+  function renderSeasonPass(save, body) {
+    clearSeasonTimer();
+    ensureSeasonRollover(save);
+    const info = passSeasonInfo();
+    const lv = passLevelOf(save);
+    const inLv = passXpInLevel(save);
+    // Safe Mode 에서는 프리미엄 트랙 잠금 (승인 후 SAFE_MODE=false + 구매 연동)
+    const premUnlocked = !SAFE_MODE && !!save.seasonPassPremium;
+    const rows = PASS_REWARDS.map((row) => {
+      const reached = lv >= row.level;
+      const fclaimed = save.pass.claimedFree.includes(row.level);
+      const pclaimed = save.pass.claimedPrem.includes(row.level);
+      const freeCell = fclaimed
+        ? `<div class="sp-cell done"><span class="sp-reward">${passRewardLabel(row.free)}</span><span class="sp-btn chk">✓</span></div>`
+        : `<div class="sp-cell ${reached ? '' : 'lockedCell'}"><span class="sp-reward">${passRewardLabel(row.free)}</span>${reached ? `<button class="sp-btn sp-free" data-lv="${row.level}" type="button">${t('sp.claim')}</button>` : '<span class="sp-btn lock">🔒</span>'}</div>`;
+      let premCell;
+      if (!premUnlocked) {
+        premCell = `<div class="sp-cell prem lockedCell"><span class="sp-reward">${passRewardLabel(row.premium)}</span><span class="sp-btn lock">🔒</span></div>`;
+      } else if (pclaimed) {
+        premCell = `<div class="sp-cell prem done"><span class="sp-reward">${passRewardLabel(row.premium)}</span><span class="sp-btn chk">✓</span></div>`;
+      } else {
+        premCell = `<div class="sp-cell prem ${reached ? '' : 'lockedCell'}"><span class="sp-reward">${passRewardLabel(row.premium)}</span>${reached ? `<button class="sp-btn sp-prem" data-lv="${row.level}" type="button">${t('sp.claim')}</button>` : '<span class="sp-btn lock">🔒</span>'}</div>`;
+      }
+      return `<div class="sp-row ${reached ? 'reached' : 'locked'}">
+        <div class="sp-lvl">Lv.${row.level}<small>${reached ? '✓' : ''}</small></div>
+        ${freeCell}
+        ${premCell}
+      </div>`;
+    }).join('');
+    const claimable = passClaimableFree(save);
+    body.innerHTML = `
+      <div class="sp-head">
+        <div class="sph-top"><span class="sph-season">🎫 ${t('sp.seasonN', { n: info.number })}</span><span class="sph-lv">${t('sp.level', { lv, max: PASS_MAX_LEVEL })}</span></div>
+        <div class="sp-bar"><i style="width:${Math.min(100, Math.round((inLv / PASS_XP_PER_LEVEL) * 100))}%"></i></div>
+        <div class="sph-xp"><span>${t('sp.xp', { cur: inLv, next: PASS_XP_PER_LEVEL })}</span><span>⏳ ${t('sp.endIn')} <b id="sp-countdown" data-deadline="${info.end.getTime()}">${fmtCountdown(Math.max(0, info.end.getTime() - Date.now()))}</b></span></div>
+      </div>
+      <div class="sp-premium">
+        <b>👑 ${t('sp.premium')} · ${t('sp.premiumPrice')}</b>
+        <small>${t('sp.safeNote')}</small>
+        <button class="sp-lockbtn" type="button" disabled>${SAFE_MODE ? t('sp.premiumLocked') : (premUnlocked ? '✓' : t('sp.premiumPrice'))}</button>
+      </div>
+      ${claimable > 0 ? `<button class="btn-cartoon btn-mint claim-all-btn" id="sp-claim-all" type="button" style="width:100%;margin-bottom:8px;">${t('sp.claimAll', { n: claimable })}</button>` : ''}
+      <div class="sp-tracks"><span>Lv</span><span>🆓 ${t('sp.free')}</span><span class="t-prem">👑 ${t('sp.premium')}</span></div>
+      <div class="sp-rows">${rows}</div>
+      <div class="sp-noads">
+        <div><b>${t('sp.noAdsTitle')}</b><small>${t('sp.noAdsDesc')}</small></div>
+        <span class="sp-noads-tag">${SAFE_MODE ? t('sp.safeOnly') : '₩3,900'}</span>
+      </div>`;
+    const claimLevel = (lvl) => {
+      if (save.pass.claimedFree.includes(lvl)) return false;
+      if (passLevelOf(save) < lvl) return false;
+      const row = PASS_REWARDS[lvl - 1];
+      const prev = powerOf(save);
+      const costumeBefore = save.costumesOwned.length;
+      grantPassReward(save, row.free);
+      save.pass.claimedFree.push(lvl);
+      persist();
+      SFX.playGem();
+      showToast(t('sp.claimToast', { lv: lvl }));
+      refreshPower(prev);
+      renderLobby();
+      return true;
+    };
+    body.querySelectorAll('.sp-free').forEach((b) => {
+      b.onclick = () => { if (claimLevel(Number(b.dataset.lv))) renderSeasonPass(save, body); };
+    });
+    const allBtn = $('sp-claim-all');
+    if (allBtn) allBtn.onclick = () => {
+      const lvNow = passLevelOf(save);
+      let n = 0;
+      for (let l = 1; l <= lvNow; l++) {
+        if (save.pass.claimedFree.includes(l)) continue;
+        grantPassReward(save, PASS_REWARDS[l - 1].free);
+        save.pass.claimedFree.push(l);
+        n++;
+      }
+      if (n > 0) {
+        persist();
+        SFX.playFever();
+        showToast(t('sp.claimAllDone', { n }));
+        renderLobby();
+        renderSeasonPass(save, body);
+      }
+    };
+    const cd = $('sp-countdown');
+    if (cd) {
+      const deadline = Number(cd.dataset.deadline);
+      seasonTimer = setInterval(() => {
+        const el = document.getElementById('sp-countdown');
+        if (!el) { clearSeasonTimer(); return; }
+        el.textContent = fmtCountdown(Math.max(0, deadline - Date.now()));
+      }, 1000);
+    }
+  }
+
+  // ---------- 보상형 광고 슬롯 (Safe Mode 에서는 명확한 미리보기 상태) ----------
+  async function requestRewarded(kind) {
+    if (!ADS_ENABLED) {
+      SFX.playPop();
+      showToast(t('ads.safeMode'));
+      return false;
+    }
+    const res = Billing ? await Billing.showRewardedAd() : { rewarded: false };
+    if (!res || !res.rewarded) {
+      showToast(t('ads.failed'));
+      return false;
+    }
+    return true;
+  }
+  function applyAdSlotLabels() {
+    const rev = $('btn-revive-ad');
+    if (rev) rev.innerHTML = `${t('ads.revive')}${ADS_ENABLED ? '' : ` <i class="ad-soon">${t('ads.soon')}</i>`}`;
+  }
+  function renderGachaAdSlot(save) {
+    const used = save.freeAdGachaDate === dateKey();
+    const btnLabel = used ? '✓' : (ADS_ENABLED ? t('sp.claim') : t('ads.soon'));
+    return `<div class="gacha-ad-slot">
+      <div>
+        <b>${t('ads.gacha')}${ADS_ENABLED ? '' : ` <i class="ad-soon">${t('ads.soon')}</i>`}</b>
+        <small>${used ? t('ads.gachaUsed') : t('ads.slotTitle')}</small>
+      </div>
+      <button class="btn-cartoon btn-blue" id="btn-gacha-ad" type="button" ${used ? 'disabled' : ''}>${btnLabel}</button>
+    </div>`;
+  }
+  async function handleFreeAdGacha(body) {
+    const save = getSave();
+    if (save.freeAdGachaDate === dateKey()) { showToast(t('ads.gachaUsed')); return; }
+    if (!(await requestRewarded('gacha'))) return;
+    save.freeAdGachaDate = dateKey();
+    persist();
+    runGacha(1, 0, body);
+  }
+
+  // ---------- ⚡ 빠른 색칠 (1탭 즉시 클리어 · 보상 70%) ----------
+  function doQuickClear(stageId) {
+    const save = getSave();
+    ensureSeasonRollover(save);
+    const st = getStage(stageId);
+    if (!save.unlockedStages.includes(st.id)) return false;
+    if (!(save.clearedStages || []).includes(st.id)) { showToast(t('rank.stageNone')); return false; }
+    const qc = quickClearInfo(save);
+    if (qc.left <= 0 && qc.tickets <= 0) {
+      SFX.playHit();
+      showToast(t('qc.needTicket'));
+      return false;
+    }
+    if (qc.left > 0) save.quickClearUsed = qc.used + 1;
+    else save.quickTickets = Math.max(0, qc.tickets - 1);
+    const prevPower = powerOf(save);
+    const hyperMul = save.hyperMode ? HYPER.rewardMult : 1;
+    const boostMul = save.noAdsBoost ? 2.0 : 1.0;
+    const coins = Math.round((280 + (st.clearTime || 180) * 2) * st.rewardMult * hyperMul * boostMul * 0.7);
+    const gems = Math.max(1, Math.round(12 * st.rewardMult * 0.7));
+    const seasonPts = 15 + st.num * 3;
+    const passXp = 30;
+    save.coins += coins;
+    save.gems += gems;
+    save.stageClears = (save.stageClears || 0) + 1;
+    save.totalRuns = (save.totalRuns || 0) + 1;
+    if (!save.clearedStages.includes(st.id)) save.clearedStages.push(st.id);
+    if (!save.stageBest || typeof save.stageBest !== 'object') save.stageBest = {};
+    if (!save.stageBest[st.id]) save.stageBest[st.id] = (st.clearTime || 180);
+    awardSeason(save, seasonPts, passXp);
+    checkStageAutoUnlock(save);
+    checkArcanaUnlocks();
+    advanceGuide(save);
+    persist();
+    const newPower = powerOf(save);
+    SFX.playEvolve();
+    refreshPower(prevPower);
+    renderLobby();
+    const qc2 = quickClearInfo(save);
+    const d = newPower - prevPower;
+    $('qc-title').textContent = t('qc.title');
+    $('qc-sub').textContent = t('qc.sub', { stage: `Stage ${st.num} · ${L(st)}` });
+    $('qc-rows').innerHTML = `
+      <div class="qc-row"><span>🪙 ${t('qc.gold')}</span><b>+${coins.toLocaleString()}</b></div>
+      <div class="qc-row"><span>💎 ${t('qc.gems')}</span><b>+${gems.toLocaleString()}</b></div>
+      <div class="qc-row"><span>⭐ ${t('qc.xp')}</span><b>+${passXp}</b></div>
+      <div class="qc-row power"><span>🎨 ${t('qc.power')}</span><b class="${d > 0 ? 'up' : ''}">${d > 0 ? `+${fmtPowerFull(d)} ▲` : t('qc.noPower')}</b></div>`;
+    $('qc-remain').textContent = t('qc.remaining', { n: qc2.left, k: qc2.tickets });
+    $('quickclear-modal').classList.remove('hidden');
+    return true;
+  }
+
+  // ---------- v32 신규 모달 · 버튼 연결 ----------
+  $('btn-rival-close').onclick = () => $('rival-modal').classList.add('hidden');
+  $('btn-qc-close').onclick = () => {
+    $('quickclear-modal').classList.add('hidden');
+    if (!$('drawer-modal').classList.contains('hidden') && currentDrawerTab === 'stages') openDrawer('stages');
+  };
+  $('btn-go-quickclear').onclick = () => {
+    const save = getSave();
+    const stageId = save.selectedStage;
+    fadeTransition(() => {
+      goBackToGameover = false;
+      $('gameover-modal').classList.add('hidden');
+      $('hud-ui').classList.add('hidden');
+      $('lobby-ui').classList.remove('hidden');
+      SFX.setBoss(false);
+      SFX.setFever(false);
+      SFX.playTrack('main');
+      if (game) { game.scene.stop('BattleScene'); game.scene.start('BootScene'); }
+      activeScene = null;
+      renderLobby();
+      doQuickClear(stageId);
+    });
+  };
+  $('btn-revive-ad').onclick = async () => {
+    if (!activeScene) return;
+    if (activeScene.adRevived) { showToast(t('ads.reviveUsed')); return; }
+    if (!(await requestRewarded('revive'))) return;
+    activeScene.adRevived = true;
+    goBackToGameover = false;
+    $('gameover-modal').classList.add('hidden');
+    SFX.startBGM();
+    activeScene.reviveWithRainbow();
+  };
+  const speedBtnEl = $('btn-speed');
+  if (speedBtnEl) speedBtnEl.onclick = () => {
+    const s = getSave();
+    s.battleSpeed = s.battleSpeed === 2 ? 1 : 2;
+    persist();
+    SFX.playPop();
+    if (activeScene) { activeScene.speedMult = s.battleSpeed; activeScene.applySpeed(); }
+    showToast(t(s.battleSpeed === 2 ? 'hud.speedToastOn' : 'hud.speedToastOff'));
+  };
+  const powerBadgeEl = $('power-badge');
+  if (powerBadgeEl) {
+    powerBadgeEl.setAttribute('role', 'button');
+    powerBadgeEl.setAttribute('tabindex', '0');
+    powerBadgeEl.onclick = () => { SFX.playPop(); rankTab = 'power'; openDrawer('ranking'); };
+    powerBadgeEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); powerBadgeEl.onclick(); } };
+  }
+  applyAdSlotLabels();
 
   // ---------- Phaser 3 프리로드 씬 + 전투 씬 ----------
   class BootScene extends Phaser.Scene {
@@ -1901,6 +2550,10 @@
     create() {
       activeScene = this;
       this.physics.world.resume();
+      // v32: 전투 배속(1x/2x) · 슬로모 배율 · 광고 부활 여부
+      this.speedMult = getSave().battleSpeed === 2 ? 2 : 1;
+      this.slowMoScale = 1;
+      this.adRevived = false;
       // v19: 씬이 재시작되면 이전 판의 풀링 오브젝트가 파괴되어 있으므로 새로 만든다
       this._floatPool = null;
       this._equipSig = null;
@@ -1923,10 +2576,12 @@
       const boostSpd = this.save.noAdsBoost ? 1.15 : 1.0;
       const boostGreed = this.save.noAdsBoost ? 2.0 : 1.0;
       this.paintBonusMult = (this.save.secretsUnlocked || []).includes('sec_paint40') ? 1.2 : 1.0;
-      this.atkMult = this.hero.atkMult * (1 + (this.heroLv - 1) * 0.12) * (1 + (this.save.upgrades.atk || 0) * 0.1) * vipAtk * secAtk;
+      // v32: 코스튬 보유 효과 (보유한 만큼 · 상한 +15%)
+      const cb = costumeBonus(this.save);
+      this.atkMult = this.hero.atkMult * (1 + (this.heroLv - 1) * 0.12) * (1 + (this.save.upgrades.atk || 0) * 0.1) * vipAtk * secAtk * (1 + cb.atk / 100);
       this.spdMult = this.hero.spdMult * (1 + (this.save.upgrades.spd || 0) * 0.06) * secSpd * boostSpd;
       this.magnetRadius = 115 * (1 + (this.save.upgrades.magnet || 0) * 0.2) * (this.perk.magnet || 1);
-      this.greedMult = (1 + (this.save.upgrades.greed || 0) * 0.15) * this.stage.rewardMult * (this.save.vipActive ? 2.0 : 1.0) * boostGreed;
+      this.greedMult = (1 + (this.save.upgrades.greed || 0) * 0.15) * this.stage.rewardMult * (this.save.vipActive ? 2.0 : 1.0) * boostGreed * (1 + cb.gold / 100);
       this.noHitTime = 0;
       // v23: 콤보 · 히트스톱 · 젬 연쇄
       this.combo = 0;
@@ -2045,6 +2700,7 @@
       // 체력바
       this.hpBg = this.add.rectangle(WORLD / 2, WORLD / 2 + 40, 54, 8, 0x1e1b4b).setDepth(12);
       this.hpFill = this.add.rectangle(WORLD / 2, WORLD / 2 + 40, 50, 5, 0x10d998).setDepth(13);
+      this.setupCostumeVisual(); // v32: 착용 코스튬 외형
 
       this.cameras.main.setBounds(0, 0, WORLD, WORLD);
       this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
@@ -2062,6 +2718,7 @@
       this.freeRevives = this.save.upgrades.revive || 0;
       this.baseCdMult = Math.max(0.65, 1 - (this.save.upgrades.cd || 0) * 0.04) * (this.perk.cd || 1);
       this.baseAreaMult = 1 + (this.save.upgrades.area || 0) * 0.08 + (this.perk.area || 0);
+      this.baseAreaMult *= (1 + cb.area / 100); // v32: 코스튬 색칠 범위 보유 효과
       // v23: 무한 모드 (스테이지 클리어 후 해금)
       this.endless = !!this.save.endlessMode && !!this.save.endlessUnlocked && !this.daily;
       this.lv = 1;
@@ -2091,7 +2748,7 @@
       this.xpBonusUntil = clearTimeSec * 0.65;                  // 초반 추가 보석 구간(비율)
       this.slowMoUntil = 0;
       this.camKickUntil = 0;
-      if (this.physics && this.physics.world) this.physics.world.timeScale = 1;
+      this.applySpeed(); // v32: 1x/2x 배속·슬로모를 한 곳에서 관리 (기본 timeScale 1 포함)
 
       // 무기·패시브·진화 보유 현황 (뱀서식 6+6 슬롯)
       this.baseAtkMult = this.atkMult;
@@ -2177,6 +2834,38 @@
       this.updateHUD();
       this.showStageIntro();
       SFX.playTrack(this.stage.id);
+    }
+
+    // v32: 1x / 2x 전투 배속 — 물리·씬 타이머·트윈을 함께 스케일, 슬로모 배율은 그 위에 곱한다
+    applySpeed() {
+      const s = this.speedMult || 1;
+      if (this.physics && this.physics.world) {
+        const slow = this.slowMoUntil ? (this.slowMoScale || 1) : 1;
+        this.physics.world.timeScale = slow / s;
+      }
+      if (this.time) this.time.timeScale = s;
+      if (this.tweens) this.tweens.timeScale = s;
+      this.updateSpeedBtn();
+    }
+    updateSpeedBtn() {
+      const b = $('btn-speed');
+      if (!b) return;
+      const on = (this.speedMult || 1) >= 2;
+      if (b.dataset.on !== String(on)) {
+        b.dataset.on = String(on);
+        b.textContent = on ? '2×' : '1×';
+        b.classList.toggle('on', on);
+      }
+    }
+    // v32: 착용 코스튬 외형 — 테두리(후광 링) / 그 외(아바타 위 아이콘)
+    setupCostumeVisual() {
+      const c = COSTUMES.find((x) => x.id === this.save.costumeEquipped);
+      if (!c || c.id === 'c001') return;
+      if (c.type === 'frame') {
+        this.costumeHalo = this.add.image(this.player.x, this.player.y, 'ring_tex').setDepth(9.5).setTint(0xffd400).setAlpha(0.85).setScale(1.15);
+      } else {
+        this.costumeTag = this.add.text(this.player.x, this.player.y - 52, c.icon, { fontFamily: 'Jua', fontSize: '24px' }).setOrigin(0.5).setDepth(14);
+      }
     }
 
     makeProceduralTextures() {
@@ -4725,7 +5414,8 @@
       // v30: 슬로모 펄스 종료 · 방향성 카메라 킥 감쇠
       if (this.slowMoUntil && this.time.now >= this.slowMoUntil) {
         this.slowMoUntil = 0;
-        this.physics.world.timeScale = 1;
+        this.slowMoScale = 1;
+        this.applySpeed();
       }
       if (this.camKickUntil) {
         const rem = this.camKickUntil - this.time.now;
@@ -4742,7 +5432,7 @@
         this.openArcanaChoice('second');
         return;
       }
-      const dt = delta / 1000;
+      const dt = (delta / 1000) * (this.speedMult || 1);
       this.elapsed += dt;
       this.noHitTime += dt;
       this.updateHurtBlink(); // v21: 매 프레임 무적 점멸 상태 갱신
@@ -4824,6 +5514,8 @@
         this.player.setVelocity(mx * speed + (gm ? gm.pushX : 0), my * speed + (gm ? gm.pushY : 0));
       }
       this.updateAvatar(time, delta, moving || dashing, mx, my);
+      if (this.costumeHalo) this.costumeHalo.setPosition(this.player.x, this.player.y);
+      if (this.costumeTag) this.costumeTag.setPosition(this.player.x, this.player.y - 52);
 
       // v24: 바닥 물감 자연 소멸 · 파티클 풀 · 발사체 잔상
       this.updatePaintLayer(dt);
@@ -5750,7 +6442,8 @@
     slowMoPulse(ms = SLOWMO_PULSE_MS, scale = 2.2, delayMs = 0) {
       const fire = () => {
         if (!this.scene || !this.scene.isActive() || !this.physics || !this.physics.world) return;
-        this.physics.world.timeScale = scale;
+        this.slowMoScale = scale;
+        this.physics.world.timeScale = scale / (this.speedMult || 1);
         this.slowMoUntil = this.time.now + ms;
         this.slowMoCount = (this.slowMoCount || 0) + 1;
       };
@@ -5991,6 +6684,13 @@
       const first = !save.endlessUnlocked;
       save.endlessUnlocked = true;
       save.stageClears = (save.stageClears || 0) + 1;
+      // v32: 클리어한 스테이지 기록(빠른 색칠·스테이지 랭킹) + 주간 시즌·시즌 패스 적립
+      if (!Array.isArray(save.clearedStages)) save.clearedStages = [];
+      if (!save.clearedStages.includes(this.stage.id)) save.clearedStages.push(this.stage.id);
+      if (!save.stageBest || typeof save.stageBest !== 'object') save.stageBest = {};
+      const clearSec = Math.floor(this.elapsed);
+      if (!save.stageBest[this.stage.id] || clearSec < save.stageBest[this.stage.id]) save.stageBest[this.stage.id] = clearSec;
+      awardSeason(save, 20 + this.stage.num * 5, 40);
       const gems = first ? 200 : 60;
       save.gems += gems;
       this.runGems += 0;
@@ -6459,6 +7159,7 @@
       });
       this.paused = false;
       this.physics.resume();
+      this.applySpeed(); // v32: 부활 후에도 1x/2x 배속 유지
     }
 
     triggerGameOver() {
@@ -6466,6 +7167,9 @@
       this.physics.pause();
       this.physics.world.timeScale = 1;
       this.slowMoUntil = 0;
+      this.slowMoScale = 1;
+      if (this.time) this.time.timeScale = 1;
+      if (this.tweens) this.tweens.timeScale = 1;
       this.camKickUntil = 0;
       if (this.cameras && this.cameras.main) this.cameras.main.setFollowOffset(0, 0);
       SFX.stopBGM();
@@ -6510,6 +7214,10 @@
         }
       }
       checkStageAutoUnlock(save);
+      // v32: 주간 시즌 점수 + 시즌 패스 XP (생존 시간·보스·클리어)
+      const runPts = 10 + Math.min(30, Math.floor(this.elapsed / 15)) + (this.bossKillsThisRun || 0) * 4 + (this.stageCleared ? 15 : 0);
+      const runPass = 15 + Math.min(30, Math.floor(this.elapsed / 20)) + (this.bossKillsThisRun || 0) * 3 + (this.stageCleared ? 20 : 0);
+      awardSeason(save, runPts, runPass);
       persist();
       // v24: 처치·콤보·생존 기록으로 새 아르카나 해금 확인
       checkArcanaUnlocks();
@@ -6560,16 +7268,17 @@
         if (save.noAdsBoost) {
           offerWrap.innerHTML = `<div class="go-note" style="color:#0d9488;">${t('go.passActive')}</div>`;
         } else {
-          const bonusLabel = I18N.isEn ? '🎁 Bonus coins' : '🎁 보너스 코인 받기';
+          // v32: 보상형 광고 슬롯 ② — 결과 골드 2배 (Safe Mode 에서는 미리보기 상태)
           offerWrap.innerHTML = `
-            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">
-              <button class="btn-cartoon btn-yellow" id="btn-go-ad2x" style="width:100%;font-size:13px;">${bonusLabel} (+${earnedCoins} 🪙)</button>
-              <button class="btn-ghost" id="btn-go-noads" style="width:100%;">${t('go.offerNoAds')}</button>
+            <div class="go-offer-box${ADS_ENABLED ? '' : ' preview'}">
+              <div class="gob-head"><span>${t('ads.gold2x')}</span>${ADS_ENABLED ? '' : `<i class="ad-soon">${t('ads.soon')}</i>`}</div>
+              <button class="btn-cartoon btn-yellow" id="btn-go-ad2x" style="width:100%;font-size:12.5px;">${t('ads.gold2xBtn', { c: earnedCoins })}</button>
             </div>
+            <button class="btn-ghost" id="btn-go-noads" style="width:100%;">${t('go.offerNoAds')}</button>
           `;
           $('btn-go-ad2x').onclick = async () => {
-            const ad = Billing ? await Billing.showRewardedAd() : { rewarded: true };
-            if (!ad || !ad.rewarded) return;
+            if ($('btn-go-ad2x').disabled) return;
+            if (!(await requestRewarded('gold2x'))) return;
             save.coins += earnedCoins;
             persist(); SFX.playFever();
             $('btn-go-ad2x').disabled = true;
@@ -6584,6 +7293,21 @@
             openDrawer('shop');
           };
         }
+      }
+      // v32: 결과 화면 ⚡ 빠른 색칠 버튼 (클리어한 스테이지 · 무한/일일 제외) + 광고 부활 상태
+      const qcBtn = $('btn-go-quickclear');
+      if (qcBtn) {
+        const canQc = !this.endless && !this.daily && (save.clearedStages || []).includes(this.stage.id);
+        qcBtn.classList.toggle('hidden', !canQc);
+        if (canQc) {
+          const qci = quickClearInfo(save);
+          qcBtn.innerHTML = `${t('qc.btn')} <small>(${qci.left > 0 ? qci.left + '/3' : '⚡' + qci.tickets})</small>`;
+        }
+      }
+      const adRevBtn = $('btn-revive-ad');
+      if (adRevBtn) {
+        adRevBtn.disabled = !!this.adRevived;
+        adRevBtn.style.opacity = this.adRevived ? '0.55' : '';
       }
       $('gameover-modal').classList.remove('hidden');
       this.playCoinReveal(earnedCoins);
@@ -7069,6 +7793,25 @@
     grantArcana: (id) => { if (activeScene) activeScene.applyArcana(id); },
     pause: () => { if (activeScene) { activeScene.paused = true; activeScene.physics.pause(); } },
     resume: () => { if (activeScene) { activeScene.paused = false; activeScene.physics.resume(); } },
+    // v32 QA: 코스튬 · 랭킹 · 빠른 색칠 · 시즌 패스 · 2배속 · 광고 슬롯
+    v32: () => ({ safeMode: SAFE_MODE, adsEnabled: ADS_ENABLED, battleSpeed: getSave().battleSpeed }),
+    costumes: () => ({ bonus: costumeBonus(getSave()), owned: getSave().costumesOwned.slice(), equipped: getSave().costumeEquipped }),
+    rank: (tab) => {
+      const d = buildRanking(tab || rankTab, getSave());
+      return {
+        tab: d.tab, myRank: d.myRank, total: d.total, myVal: d.myVal,
+        top3: d.entries.slice(0, 3).map((e) => ({ rank: e.rank, name: e.kind === 'me' ? 'me' : L(e.rival), val: e.val })),
+      };
+    },
+    setRankTab: (rt) => { rankTab = rt; if (currentDrawerTab === 'ranking') renderRanking(getSave(), $('drawer-body')); },
+    quickInfo: () => quickClearInfo(getSave()),
+    quickClear: (id) => doQuickClear(id || getSave().selectedStage),
+    pass: () => ({ level: passLevelOf(getSave()), xpInLevel: passXpInLevel(getSave()), xp: getSave().pass.xp, claimableFree: passClaimableFree(getSave()), key: passSeasonInfo().key, number: passSeasonInfo().number }),
+    awardSeason: (pts, xp) => { awardSeason(getSave(), pts, xp); persist(); renderLobby(); },
+    season: () => ({ weekKey: weekKeyOf(), week: getSave().seasonWeek, nextReset: nextWeekReset().toISOString() }),
+    speed: () => (activeScene ? activeScene.speedMult : getSave().battleSpeed),
+    setSpeed: (n) => { const s = getSave(); s.battleSpeed = n === 2 ? 2 : 1; persist(); if (activeScene) { activeScene.speedMult = s.battleSpeed; activeScene.applySpeed(); } return s.battleSpeed; },
+    openRival: (rid) => openRivalModal(rid),
   };
 
   renderLobby();
