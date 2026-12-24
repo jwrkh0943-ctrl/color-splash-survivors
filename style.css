@@ -2733,3 +2733,6 @@ html, body {
 
 /* v31: 토스트가 하단 도크·대시 버튼 터치를 가리지 않게 위로 올리고 터치 통과 */
 .toast { pointer-events: none; bottom: calc(126px + env(safe-area-inset-bottom, 0px)); }
+
+/* v31: 고른 수량을 지불할 코인이 부족할 때 버튼을 살짝 흐리게 (수량·가격은 그대로 보여줌) */
+.upg-btn.short, .hur-buy.short { opacity: 0.62; filter: saturate(0.75); }
