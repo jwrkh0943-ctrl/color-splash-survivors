@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=30" />
+  <link rel="stylesheet" href="style.css?v=31" />
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
 </head>
 <body>
@@ -27,7 +27,7 @@
       <div class="intro-top">
         <button class="lang-toggle" id="btn-intro-lang" data-i18n="intro.lang">EN</button>
         <button class="intro-sound" id="btn-intro-sound" aria-label="사운드">🔊</button>
-        <span class="ver-badge" data-i18n="intro.badge">GRAND EDITION v30.0</span>
+        <span class="ver-badge" data-i18n="intro.badge">GRAND EDITION v31.0</span>
       </div>
       <div class="intro-logo-wrap">
         <div class="logo-sub" data-i18n="intro.sub">🌈 부숴먹는 필드 오브젝트 · 잭팟 상자 · 대시 손맛!</div>
@@ -46,27 +46,44 @@
     <div id="lobby-ui" class="overlay hidden">
       <div class="lobby-bg-layer"></div>
 
-      <div class="top-bar">
-        <div class="profile-pill">
-          <span class="prof-lv" id="prof-vip-badge">LV.1</span>
-          <span class="prof-name" data-i18n="lobby.profile">아뜰리에 대장</span>
-        </div>
-        <div class="top-right">
-          <div class="currency-group">
-            <div class="pill pill-gold">
-              <svg class="ui-svg-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffd400" stroke="#1e1b4b" stroke-width="2.5"/><circle cx="12" cy="12" r="6" fill="#f59e0b"/><text x="12" y="15.5" text-anchor="middle" font-size="10" font-weight="900" fill="#fffbeb">C</text></svg>
-              <b id="val-coins">0</b>
-            </div>
-            <div class="pill pill-gem">
-              <svg class="ui-svg-sm" viewBox="0 0 24 24"><polygon points="12,2 22,9 12,22 2,9" fill="#38bdf8" stroke="#1e1b4b" stroke-width="2.2"/><polygon points="12,2 17,9 12,22 7,9" fill="#bae6fd" opacity="0.6"/></svg>
-              <b id="val-gems">350</b>
-            </div>
+      <!-- v31: 로비 상단은 최대 2줄 — 1줄: 프로필·재화·더보기 / 2줄: 🎨 전투력 + 🎯 1줄 가이드 목표 -->
+      <div class="lobby-top">
+        <div class="top-bar">
+          <div class="profile-pill">
+            <span class="prof-lv" id="prof-vip-badge">LV.1</span>
+            <span class="prof-name" data-i18n="lobby.profile">아뜰리에 대장</span>
           </div>
-          <button class="more-btn" id="btn-open-more">
-            <span data-i18n="lobby.more">더보기</span>
-            <i class="more-caret">▾</i>
-            <i class="red-dot hidden" id="more-dot"></i>
-          </button>
+          <div class="top-right">
+            <div class="currency-group">
+              <div class="pill pill-gold">
+                <svg class="ui-svg-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffd400" stroke="#1e1b4b" stroke-width="2.5"/><circle cx="12" cy="12" r="6" fill="#f59e0b"/><text x="12" y="15.5" text-anchor="middle" font-size="10" font-weight="900" fill="#fffbeb">C</text></svg>
+                <b id="val-coins">0</b>
+              </div>
+              <div class="pill pill-gem">
+                <svg class="ui-svg-sm" viewBox="0 0 24 24"><polygon points="12,2 22,9 12,22 2,9" fill="#38bdf8" stroke="#1e1b4b" stroke-width="2.2"/><polygon points="12,2 17,9 12,22 7,9" fill="#bae6fd" opacity="0.6"/></svg>
+                <b id="val-gems">350</b>
+              </div>
+            </div>
+            <button class="more-btn" id="btn-open-more">
+              <span data-i18n="lobby.more">더보기</span>
+              <i class="more-caret">▾</i>
+              <i class="red-dot hidden" id="more-dot"></i>
+            </button>
+          </div>
+        </div>
+        <div class="lobby-row2">
+          <div class="power-badge" id="power-badge" title="">
+            <span class="pb-ico">🎨</span>
+            <span class="pb-label" data-i18n="power.label">전투력</span>
+            <b class="pb-val" id="val-power">0</b>
+            <span class="power-delta" id="power-delta" aria-hidden="true"></span>
+          </div>
+          <div class="guide-pill" id="guide-pill" role="button" tabindex="0">
+            <span class="guide-tag">🎯 <span data-i18n="guide.tag">목표</span></span>
+            <span class="guide-text" id="guide-text"></span>
+            <span class="guide-go">›</span>
+            <button class="guide-skip" id="guide-skip" aria-label="Skip guide">✕</button>
+          </div>
         </div>
       </div>
 
@@ -112,14 +129,17 @@
           <button class="dock-btn d-hero" id="dock-hero" data-tab="heroes">
             <svg class="dock-svg" viewBox="0 0 32 32"><circle cx="16" cy="11" r="6" fill="#ffd400" stroke="#1e1b4b" stroke-width="2.5"/><path d="M5 28c0-6 5-10 11-10s11 4 11 10z" fill="#ff4d8d" stroke="#1e1b4b" stroke-width="2.4" stroke-linejoin="round"/></svg>
             <span data-i18n="lobby.hero">영웅</span>
+            <i class="red-dot dock-dot hidden" id="dot-hero"></i>
           </button>
           <button class="dock-btn d-upg" id="dock-upgrade" data-tab="upgrade">
             <svg class="dock-svg" viewBox="0 0 32 32"><polygon points="18,3 7,18 15,18 13,29 25,14 17,14" fill="#fde047" stroke="#1e1b4b" stroke-width="2.4" stroke-linejoin="round"/></svg>
             <span data-i18n="lobby.boost">강화</span>
+            <i class="red-dot dock-dot hidden" id="dot-upgrade"></i>
           </button>
           <button class="dock-btn d-shop" id="dock-shop" data-tab="shop">
             <svg class="dock-svg" viewBox="0 0 32 32"><polygon points="16,4 28,12 16,28 4,12" fill="#38bdf8" stroke="#1e1b4b" stroke-width="2.5"/><polygon points="16,4 21,12 16,28 11,12" fill="#bae6fd" opacity="0.65"/></svg>
             <span data-i18n="dock.shop">상점</span>
+            <i class="red-dot dock-dot hidden" id="dot-shop"></i>
           </button>
           <button class="btn-play" id="btn-play">
             <svg class="play-svg" viewBox="0 0 28 28"><polygon points="6,4 24,14 6,24" fill="#fff" stroke="#1e1b4b" stroke-width="2.5" stroke-linejoin="round"/></svg>
@@ -129,34 +149,42 @@
       </div>
     </div>
 
-    <!-- 3. 인게임 HUD -->
+    <!-- 3. 인게임 HUD (v31: 상단 최대 2줄 — 1줄 고정 정보 + 2줄 조건부 / 장비·보석은 좌하단 미니 핍) -->
     <div id="hud-ui" class="hud hidden">
       <div class="hud-top">
-        <div class="hud-xp-row">
+        <div class="hud-row1">
           <div class="xp-wrap">
             <div class="xp-fill" id="hud-xp-fill"></div>
+            <div class="fever-row">
+              <div class="fever-wrap"><div class="fever-fill" id="hud-fever-fill"></div></div>
+              <span class="fever-label" id="hud-fever-text">피버 0%</span>
+            </div>
             <span class="xp-label" id="hud-lv">LV.1</span>
           </div>
-          <button class="btn-pause" id="btn-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.6" height="16" rx="1.8" fill="currentColor"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.8" fill="currentColor"/></svg></button>
-        </div>
-        <div class="hud-stats-row">
-          <div class="hud-chip" id="hud-timer">00:00</div>
+          <div class="hud-chip chip-timer" id="hud-timer">00:00</div>
           <div class="hud-chip chip-paint">🎨 <b id="hud-paint">0%</b></div>
           <div class="hud-chip chip-kill">🫧 <b id="hud-kills">0</b></div>
-          <div class="hud-chip chip-gem">💎 <b id="hud-gems">0</b></div>
+          <button class="btn-pause" id="btn-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.6" height="16" rx="1.8" fill="currentColor"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.8" fill="currentColor"/></svg></button>
+        </div>
+        <!-- 2줄(조건부): 보스바 / 물감통 타이머 / 일일 · 리미트 · 무한 칩 -->
+        <div class="hud-cond-row" id="hud-cond-row">
+          <div class="boss-bar hidden" id="hud-boss-bar">
+            <div class="boss-title" id="hud-boss-title" data-i18n="hud.bossName">👑 거대 왕관 먹물 대왕</div>
+            <div class="boss-hp-bg"><div class="boss-hp-fill" id="hud-boss-fill"></div></div>
+          </div>
+          <div class="can-row hidden" id="hud-can">
+            <div class="can-wrap"><div class="can-fill" id="hud-can-fill"></div></div>
+            <span class="can-label" id="hud-can-text">🎨 Explosive paint 6.0s</span>
+          </div>
           <div class="hud-chip chip-daily hidden" id="hud-daily">🎯 0/0</div>
           <div class="hud-chip chip-limit hidden" id="hud-limit">⚡ LB 0</div>
           <div class="hud-chip chip-endless hidden" id="hud-endless" data-i18n="hud.endless">∞ 무한</div>
         </div>
-        <div class="fever-row">
-          <div class="fever-wrap"><div class="fever-fill" id="hud-fever-fill"></div></div>
-          <span class="fever-label" id="hud-fever-text">피버 0%</span>
-        </div>
-        <!-- v28: 물감통 6초 폭발 물감 타이머 -->
-        <div class="can-row hidden" id="hud-can">
-          <div class="can-wrap"><div class="can-fill" id="hud-can-fill"></div></div>
-          <span class="can-label" id="hud-can-text">🎨 Explosive paint 6.0s</span>
-        </div>
+      </div>
+
+      <!-- v31: 좌하단 미니 핍 — 보석 + 보유 장비 6핍 -->
+      <div class="hud-bottom-left">
+        <div class="hud-chip chip-gem">💎 <b id="hud-gems">0</b></div>
         <div class="hud-equip" id="hud-equip"></div>
       </div>
 
@@ -167,11 +195,6 @@
         <span class="dash-fill" id="dash-fill"></span>
         <span class="dash-cd" id="dash-cd">READY</span>
       </button>
-
-      <div class="boss-bar hidden" id="hud-boss-bar">
-        <div class="boss-title" id="hud-boss-title" data-i18n="hud.bossName">👑 거대 왕관 먹물 대왕</div>
-        <div class="boss-hp-bg"><div class="boss-hp-fill" id="hud-boss-fill"></div></div>
-      </div>
 
       <div class="wave-warn hidden" id="hud-wave-warn">⚠️</div>
       <div class="combo-badge hidden" id="hud-combo"><b>0</b><span>COMBO</span></div>
@@ -266,12 +289,12 @@
     </div>
   </div>
 
-  <script src="src/i18n.js?v=30"></script>
-  <script src="src/audio.js?v=30"></script>
-  <script src="src/billing.js?v=30"></script>
-  <script src="src/data.js?v=30"></script>
-  <script src="src/heroArt.js?v=30"></script>
-  <script src="src/game.js?v=30"></script>
-  <script src="src/bgm-boot.js?v=30"></script>
+  <script src="src/i18n.js?v=31"></script>
+  <script src="src/audio.js?v=31"></script>
+  <script src="src/billing.js?v=31"></script>
+  <script src="src/data.js?v=31"></script>
+  <script src="src/heroArt.js?v=31"></script>
+  <script src="src/game.js?v=31"></script>
+  <script src="src/bgm-boot.js?v=31"></script>
 </body>
 </html>
