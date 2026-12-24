@@ -6187,18 +6187,20 @@
       if (o.style.color !== color) o.setColor(color);
       if (o.style.fontSize !== fs) o.setFontSize(fs);
       o.setText(msg);
-      // v31.1: 같은 순간 근처에 뜬 다른 팝업과 겹치면 위로 비켜 쌓는다 (최대 3칸 × 32px)
+      // v31.1: 같은 순간 근처에 뜬 다른 팝업과 겹치면 위로 비켜 쌓는다 (글자 크기별 간격·최대 4칸)
       let sy = y;
       const fpool = this._floatPool;
-      for (let tries = 0; tries < 3; tries++) {
+      const minGap = big ? 44 : (pop ? 36 : 18);
+      const stepY = big ? 42 : (pop ? 30 : 16);
+      for (let tries = 0; tries < 5; tries++) {
         let clash = false;
         for (let i = 0; i < fpool.length; i++) {
           const q = fpool[i];
           if (!q.active || q === o) continue;
-          if (Math.abs(q.x - x) < 74 && Math.abs((q.fxY0 || q.y) - sy) < 32) { clash = true; break; }
+          if (Math.abs(q.x - x) < 74 && Math.abs((q.fxY0 || q.y) - sy) < minGap) { clash = true; break; }
         }
         if (!clash) break;
-        sy -= 32;
+        sy -= stepY;
       }
       // v24: 크리티컬·강타 숫자는 톡 튀는 팝업으로 (크기·색상 차등)
       // v29: tween 대신 updateFx에서 직접 이동·페이드·팝 스케일을 계산 (팝업당 tween 1~2개 제거)
