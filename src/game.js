@@ -967,7 +967,8 @@
     const selLv = save.heroLevels[selH.id] || 1;
     const afford = heroUpgAffordable(selLv, save.coins);
     const want = pickQty(heroQty, 99, afford);
-    const hCost = want > 0 ? heroUpgCost(selLv, want) : selLv * 100;
+    const showN = want > 0 ? want : (heroQty === 'max' ? 1 : (heroQty === '10' ? 10 : 1));
+    const hCost = heroUpgCost(selLv, showN);
     const actBar = `<div class="hero-act-bar">
         <button class="btn-cartoon btn-mint act-auto" id="btn-auto-equip" type="button">${t('hero.autoEquip')}</button>
         <button class="btn-cartoon btn-yellow act-merge" id="btn-batch-merge" type="button">${t('hero.merge')}</button>
@@ -977,10 +978,8 @@
           <span class="hur-name">🦸 ${L(selH)} <b>Lv.${selLv}</b></span>
           ${qtySegHtml('hero-qty', heroQty, true)}
         </div>
-        <button class="btn-cartoon btn-yellow hur-buy" id="btn-hero-upg" type="button">
-          ${want > 0
-            ? `${t('hero.mergeGain', { a: selLv, b: selLv + want })} · 🪙 ${hCost.toLocaleString()}`
-            : `${t('lobby.upgrade', { lv: selLv, cost: hCost })}`}
+        <button class="btn-cartoon btn-yellow hur-buy${want > 0 ? '' : ' short'}" id="btn-hero-upg" type="button">
+          ${t('hero.mergeGain', { a: selLv, b: selLv + showN })} · 🪙 ${hCost.toLocaleString()}
         </button>
       </div>`;
     body.innerHTML = actBar + upgRow + `<div class="hero-grid">` +
@@ -1139,8 +1138,9 @@
         const isMax = lv >= it.max;
         const room = it.max - lv;
         const afford = upgAffordable(it, lv, save.coins);
-        const want = isMax ? 0 : pickQty(upgQty, room, Math.max(1, afford));
-        const cost = want > 0 ? upgCost(it, lv, want) : (it.base + lv * it.step);
+        const want = isMax ? 0 : pickQty(upgQty, room, afford);
+        const showN = want > 0 ? want : (upgQty === 'max' ? room : (upgQty === '10' ? Math.min(10, room) : 1));
+        const cost = isMax ? 0 : upgCost(it, lv, showN);
         return `
           <div class="pick-card">
             <div class="shop-row">
@@ -1148,8 +1148,8 @@
                 <h4 class="pick-title">${it.icon} ${L(it)} <span style="color:#a5b4fc;font-weight:400;">${t('upgrade.lv', { lv, max: it.max })}</span></h4>
                 <p class="pick-desc">${L(it, 'desc')}</p>
               </div>
-              <button class="btn-cartoon ${isMax ? 'btn-mint' : 'btn-yellow'} upg-btn" data-k="${it.k}" type="button" ${isMax ? 'disabled' : ''}>
-                ${isMax ? t('upgrade.max') : `<span class="ub-gain">+${want} Lv</span><span class="ub-cost">🪙 ${cost.toLocaleString()}</span>`}
+              <button class="btn-cartoon ${isMax ? 'btn-mint' : 'btn-yellow'} upg-btn${isMax || want > 0 ? '' : ' short'}" data-k="${it.k}" type="button" ${isMax ? 'disabled' : ''}>
+                ${isMax ? t('upgrade.max') : `<span class="ub-gain">+${showN} Lv</span><span class="ub-cost">🪙 ${cost.toLocaleString()}</span>`}
               </button>
             </div>
           </div>
