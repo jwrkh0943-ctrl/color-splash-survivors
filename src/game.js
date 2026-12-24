@@ -128,6 +128,34 @@
   const CAN_CHECK_EVERY_MS = 80; // 연쇄 폭발 판정 주기(저사양 보호)
   const NEON_COLS = [0xffd400, 0x00ffd5, 0xff4d8d, 0xa855f7, 0x38bdf8];
 
+  // ================= v29: 최적화 (풀링·캡·정적 레이어 굽기) =================
+  // 게임플레이·연출 규칙은 그대로 두고, 매 프레임 새로 만들던 tween/타이머/도형을 풀로 재사용한다.
+  const GEM_CAP = 240;          // 동시에 남는 경험치 보석 최대치 (초과 드롭은 즉시 경험치로 합산 = 경제 동일)
+  const PROJ_CAP = 150;         // 발사체 소프트 캡 (넘치면 화면 밖 먼 것부터 정리)
+  const FX_RING_MAX = 40;       // 동시에 떠 있는 충격파 링 최대치
+  const FX_FLASH_MAX = 28;      // 동시에 떠 있는 피격 플래시 최대치
+  const FLOAT_POOL_N = 32;      // 데미지 숫자 풀 크기
+  const RING_R_FRAC = 0.427;    // ring_tex(128px) 안에서 링 반지름 비율
+
+  // v29: Phaser Graphics 스타일 API를 Canvas2D로 그대로 그려 주는 어댑터 (정적 바닥 레이어 굽기용)
+  const rgba = (color, alpha) => `rgba(${(color >> 16) & 255},${(color >> 8) & 255},${color & 255},${alpha === undefined ? 1 : alpha})`;
+  function makeCanvasGfx(c) {
+    let fill = '#000', stroke = '#000', lw = 1;
+    const begin = (fn) => { c.beginPath(); fn(); };
+    return {
+      fillStyle(color, alpha) { fill = rgba(color, alpha); },
+      lineStyle(width, color, alpha) { lw = width; stroke = rgba(color, alpha); },
+      fillRect(x, y, w, h) { c.fillStyle = fill; c.fillRect(x, y, w, h); },
+      strokeRect(x, y, w, h) { c.strokeStyle = stroke; c.lineWidth = lw; c.strokeRect(x, y, w, h); },
+      fillCircle(x, y, r) { c.fillStyle = fill; begin(() => c.arc(x, y, r, 0, Math.PI * 2)); c.fill(); },
+      strokeCircle(x, y, r) { c.strokeStyle = stroke; c.lineWidth = lw; begin(() => c.arc(x, y, r, 0, Math.PI * 2)); c.stroke(); },
+      fillEllipse(x, y, w, h) { c.fillStyle = fill; begin(() => c.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2)); c.fill(); },
+      strokeEllipse(x, y, w, h) { c.strokeStyle = stroke; c.lineWidth = lw; begin(() => c.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2)); c.stroke(); },
+      fillTriangle(x1, y1, x2, y2, x3, y3) { c.fillStyle = fill; begin(() => { c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3); c.closePath(); }); c.fill(); },
+      strokeTriangle(x1, y1, x2, y2, x3, y3) { c.strokeStyle = stroke; c.lineWidth = lw; begin(() => { c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3); c.closePath(); }); c.stroke(); },
+    };
+  }
+
   let game = null;
   let activeScene = null;
   let previewIdx = Math.max(0, HEROES.findIndex((h) => h.id === getSave().selectedHero));
@@ -1118,10 +1146,16 @@
 
   function renderMenu(body) {
     const muted = SFX.isMuted();
+    const mVol = Math.round((SFX.getMusicVol ? SFX.getMusicVol() : 0.82) * 100);
+    const sVol = Math.round((SFX.getSfxVol ? SFX.getSfxVol() : 0.92) * 100);
     body.innerHTML = `
       <div class="menu-list">
         <button class="menu-row" id="menu-lang"><span>🌐 ${t('menu.lang')}</span><b>${I18N.isEn ? 'English' : '한국어'}</b></button>
         <button class="menu-row" id="menu-sound"><span>${muted ? '🔇' : '🔊'} ${t('menu.sound')}</span><b>${muted ? t('menu.soundOff') : t('menu.soundOn')}</b></button>
+        <div class="menu-vol">
+          <label class="menu-vol-row" for="menu-music-vol"><span>🎵 ${t('menu.music')}</span><input type="range" id="menu-music-vol" min="0" max="100" step="5" value="${mVol}" /><b id="menu-music-val">${mVol}%</b></label>
+          <label class="menu-vol-row" for="menu-sfx-vol"><span>🔉 ${t('menu.sfx')}</span><input type="range" id="menu-sfx-vol" min="0" max="100" step="5" value="${sVol}" /><b id="menu-sfx-val">${sVol}%</b></label>
+        </div>
         <button class="menu-row" id="menu-help"><span>📖 ${t('menu.help')}</span><b>${t('menu.helpOpen')}</b></button>
         <button class="menu-row" id="menu-backup"><span>💾 ${t('menu.backup')}</span><b>${t('menu.backupHint')}</b></button>
       </div>
@@ -1145,6 +1179,21 @@
       SFX.toggleMute();
       renderMenu(body);
     };
+    const mvEl = $('menu-music-vol');
+    if (mvEl) mvEl.oninput = () => {
+      const v = SFX.setMusicVol((Number(mvEl.value) || 0) / 100);
+      const lab = $('menu-music-val');
+      if (lab) lab.textContent = `${Math.round(v * 100)}%`;
+    };
+    const svEl = $('menu-sfx-vol');
+    if (svEl) {
+      svEl.oninput = () => {
+        const v = SFX.setSfxVol((Number(svEl.value) || 0) / 100);
+        const lab = $('menu-sfx-val');
+        if (lab) lab.textContent = `${Math.round(v * 100)}%`;
+      };
+      svEl.onchange = () => { SFX.playPop(); };
+    }
     $('menu-help').onclick = () => {
       $('menu-help-body').classList.toggle('hidden');
     };
@@ -1447,13 +1496,12 @@
       const border = this.add.graphics().setDepth(2);
       border.lineStyle(12, 0x1e1b4b, 0.5);
       border.strokeRect(6, 6, WORLD - 12, WORLD - 12);
-      this.spawnPaintZones();
       // v24: 누적 RenderTexture 대신 시간이 지나면 사라지는 물감 방울 풀
       this.paintBlobs = [];
       this.paintPool = [];
       this.fxInit();
-      this.spawnWorldLandmarks();
-      this.spawnFences();
+      // v29: 색감 구역+월드 장식+울타리를 캔버스 텍스처 1장으로 구워 Graphics 재삼각분할 제거
+      this.spawnStageFloor();
       this.spawnAmbientParticles();
       this.initStageGimmick();
       this.paintedCells = new Uint8Array(GRID_N * GRID_N);
@@ -1754,6 +1802,34 @@
         g.generateTexture('ink_tex', 28, 28);
         g.destroy();
       }
+      // v29: 충격파 링·피격 플래시용 발광 텍스처 (도형 Arc + tween 대신 풀링 이미지로 그린다)
+      if (!this.textures.exists('ring_tex')) {
+        const cv = document.createElement('canvas');
+        cv.width = 128; cv.height = 128;
+        const c = cv.getContext('2d');
+        const gr = c.createRadialGradient(64, 64, 34, 64, 64, 62);
+        gr.addColorStop(0, 'rgba(255,255,255,0)');
+        gr.addColorStop(0.45, 'rgba(255,255,255,0.18)');
+        gr.addColorStop(0.72, 'rgba(255,255,255,0.95)');
+        gr.addColorStop(0.87, 'rgba(255,255,255,0.30)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = gr;
+        c.fillRect(0, 0, 128, 128);
+        this.textures.addCanvas('ring_tex', cv);
+      }
+      if (!this.textures.exists('flash_tex')) {
+        const cv = document.createElement('canvas');
+        cv.width = 128; cv.height = 128;
+        const c = cv.getContext('2d');
+        const gr = c.createRadialGradient(64, 64, 2, 64, 64, 64);
+        gr.addColorStop(0, 'rgba(255,255,255,1)');
+        gr.addColorStop(0.5, 'rgba(255,255,255,0.82)');
+        gr.addColorStop(0.8, 'rgba(255,255,255,0.28)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = gr;
+        c.fillRect(0, 0, 128, 128);
+        this.textures.addCanvas('flash_tex', cv);
+      }
     }
 
     // ---------- v22: canvas 아트 텍스처 ----------
@@ -1810,7 +1886,29 @@
 
     // 스테이지 색감 구역: 넓은 맵에 색이 다른 물감 구역을 깔아 방향 감각을 준다
     // v22: 여러 개 타원을 매 프레임 겹쳐 그리던 것을 반해상도 텍스처 한 장으로 구워 드로우콜·오버드로 절약
-    spawnPaintZones() {
+    // v29: 스테이지 바닥 레이어(색감 구역 → 월드 장식 → 외곽 울타리)를 반해상도 캔버스 텍스처 1장으로 굽는다.
+    //      (v28까지는 Graphics 2장을 매 프레임 다시 삼각분할 + 반투명 오버레이가 겹겹이 그려졌다)
+    spawnStageFloor() {
+      const id = this.stage.id;
+      const key = `floor_${id}`;
+      if (!this.textures.exists(key)) {
+        const half = WORLD / 2;
+        const cv = document.createElement('canvas');
+        cv.width = half;
+        cv.height = half;
+        const c = cv.getContext('2d');
+        c.scale(0.5, 0.5); // 이후 모든 좌표는 월드 좌표(3000) 그대로
+        this.drawPaintZones(c);
+        const shim = makeCanvasGfx(c);
+        this.drawWorldLandmarks(shim, id);
+        this.drawFences(shim);
+        this.textures.addCanvas(key, cv);
+      }
+      this.zoneImg = this.add.image(0, 0, key).setOrigin(0, 0).setScale(2).setDepth(0.4);
+    }
+
+    // 스테이지 색감 구역: 넓은 맵에 색이 다른 물감 구역을 깔아 방향 감각을 준다
+    drawPaintZones(c) {
       const cols = {
         meadow: [0xc7f9a8, 0xfff3a8, 0xd9c7ff, 0xffd6e8],
         beach: [0xbae6fd, 0xfef3c7, 0xa7f3d0, 0xffe4b5],
@@ -1819,43 +1917,31 @@
         snow: [0xe0f2fe, 0xffffff, 0xcfe8ff, 0xe8f7ff],
         castle: [0xfff2b8, 0xf0d4ff, 0xffe0c7, 0xd6f5ff],
       }[this.stage.id] || [0xffffff];
-      const key = `zones_${this.stage.id}`;
-      const half = WORLD / 2;
-      if (!this.textures.exists(key)) {
-        const cv = document.createElement('canvas');
-        cv.width = half;
-        cv.height = half;
-        const c = cv.getContext('2d');
-        for (let i = 0; i < 26; i++) {
-          const x = (220 + Math.random() * (WORLD - 440)) / 2;
-          const y = (220 + Math.random() * (WORLD - 440)) / 2;
-          const rx = (220 + Math.random() * 260) / 2;
-          const ry = (200 + Math.random() * 240) / 2;
-          const col = cols[i % cols.length];
-          const g = c.createRadialGradient(x, y, rx * 0.15, x, y, Math.max(rx, ry));
-          const hex = `#${col.toString(16).padStart(6, '0')}`;
-          g.addColorStop(0, hex + '66');
-          g.addColorStop(0.7, hex + '40');
-          g.addColorStop(1, hex + '00');
-          c.fillStyle = g;
-          c.save();
-          c.translate(x, y);
-          c.scale(1, ry / Math.max(rx, ry));
-          c.beginPath();
-          c.arc(0, 0, Math.max(rx, ry), 0, Math.PI * 2);
-          c.fill();
-          c.restore();
-        }
-        this.textures.addCanvas(key, cv);
+      for (let i = 0; i < 26; i++) {
+        const x = 220 + Math.random() * (WORLD - 440);
+        const y = 220 + Math.random() * (WORLD - 440);
+        const rx = 220 + Math.random() * 260;
+        const ry = 200 + Math.random() * 240;
+        const col = cols[i % cols.length];
+        const g = c.createRadialGradient(x, y, rx * 0.15, x, y, Math.max(rx, ry));
+        const hex = `#${col.toString(16).padStart(6, '0')}`;
+        g.addColorStop(0, hex + '66');
+        g.addColorStop(0.7, hex + '40');
+        g.addColorStop(1, hex + '00');
+        c.fillStyle = g;
+        c.save();
+        c.translate(x, y);
+        c.scale(1, ry / Math.max(rx, ry));
+        c.beginPath();
+        c.arc(0, 0, Math.max(rx, ry), 0, Math.PI * 2);
+        c.fill();
+        c.restore();
       }
-      this.zoneImg = this.add.image(0, 0, key).setOrigin(0, 0).setScale(2).setDepth(0.4);
     }
 
-    // 외곽 울타리(물감 묻은 기동) — 맵 경계를 눈으로 확인 (정적 Graphics 한 장으로 묶어 드로우콜 절약)
-    spawnFences() {
+    // 외곽 울타리(물감 묻은 기동) — 맵 경계를 눈으로 확인 (v29: 바닥 텍스처에 굽는다)
+    drawFences(g) {
       const step = 300;
-      const g = this.decorGfx || (this.decorGfx = this.add.graphics().setDepth(3));
-      this.fenceGfx = g;
       const post = (x, y, w, h, dotY, dotR) => {
         g.fillStyle(0xf5e6c8, 1);
         g.fillRect(x - w / 2, y - h / 2, w, h);
@@ -2391,8 +2477,10 @@
         if (this.trailT > 0.09) {
           this.trailT = 0;
           const col = this.feverTimer > 0 ? PALETTE[Math.floor(Math.random() * PALETTE.length)] : this.hero.color;
-          const s = this.add.circle(this.player.x + (Math.random() - 0.5) * 22, this.player.y + 20, 3 + Math.random() * 3, col, 0.75).setDepth(9);
-          this.tweens.add({ targets: s, y: s.y - 14 - Math.random() * 10, alpha: 0, scale: 0.3, duration: 380, onComplete: () => s.destroy() });
+          // v29: 도형+매번 tween 대신 풀링 스파크 (위로 살짝 떠오르며 작아진다)
+          this.fxDot(this.player.x + (Math.random() - 0.5) * 22, this.player.y + 20, {
+            r: 3 + Math.random() * 3, color: col, alpha: 0.75, life: 0.38, vy: -55, grow: -2.6, depth: 9,
+          });
         }
       } else {
         const breathe = Math.sin(time * 0.004) * 0.02;
@@ -2679,9 +2767,12 @@
       this.hitLoop = { area: Math.round(area), hits: hitCount, cells: filled, dmg: Math.round(dmg), at: +this.elapsed.toFixed(1) };
     }
 
-    drawLoopTrail(time) {
+    drawLoopTrail(time, force) {
       const g = this.loopGfx;
       if (!g) return;
+      // v29: 궤적은 34px마다 점이 추가되므로 매 프레임 다시 그릴 필요가 없다 (약 14fps로 제한)
+      if (!force && time < (this._loopDrawAt || 0)) return;
+      this._loopDrawAt = time + 70;
       g.clear();
       const trail = this.loopTrail;
       const p = this.player;
@@ -2737,16 +2828,20 @@
 
     updateSplashCan(time, dt) {
       const active = this.canActive();
-      const hud = $('hud-can');
-      if (hud) {
-        hud.classList.toggle('hidden', !active);
-        if (active) {
-          const left = Math.max(0, this.canUntil - this.elapsed);
-          const fill = $('hud-can-fill');
-          if (fill) fill.style.width = `${Math.min(100, (left / this.canDur) * 100)}%`;
-          const txt = $('hud-can-text');
-          if (txt) txt.textContent = t('can.hud', { s: left.toFixed(1) });
-        }
+      // v29: HUD 갱신을 10fps로 제한 (매 프레임 DOM 쓰기 제거). 표시 전환은 즉시 반영.
+      if (this._canHudShown !== active) {
+        this._canHudShown = active;
+        const hudEl = $('hud-can');
+        if (hudEl) hudEl.classList.toggle('hidden', !active);
+        this._canHudAt = 0;
+      }
+      if (active && time >= (this._canHudAt || 0)) {
+        this._canHudAt = time + 100;
+        const left = Math.max(0, this.canUntil - this.elapsed);
+        const fill = $('hud-can-fill');
+        if (fill) fill.style.width = `${Math.min(100, (left / this.canDur) * 100)}%`;
+        const txt = $('hud-can-text');
+        if (txt) txt.textContent = t('can.hud', { s: left.toFixed(1) });
       }
       if (!active) {
         if (this.canUntil > 0) {
@@ -3410,79 +3505,89 @@
       this.updateHUD();
     }
 
-    hitFlash(x, y, size, color) {
-      const f = this.add.circle(x, y, size * 0.5, 0xffffff, 0.9).setDepth(16);
-      f.setStrokeStyle(3, color || 0xffffff, 0.9);
-      this.tweens.add({ targets: f, scale: 2.1, alpha: 0, duration: 190, onComplete: () => f.destroy() });
-    }
-
-    // ================= v24: 잔상·스파크·충격파 이펙트 풀 =================
-    // 같은 dot_tex 이미지를 재사용해 드로우콜을 묶고, tween 없이 직접 alpha를 갱신한다.
+    // ================= v24: 잔상·스파크·충격파 이펙트 풀 (v29: 링·플래시·데미지 숫자까지 풀링, tween 제거) =================
+    // 같은 텍스처 이미지를 재사용해 드로우콜을 묶고, tween 없이 직접 alpha를 갱신한다.
     fxInit() {
       this.fxDots = [];
       this.fxDotPool = [];
+      this.fxRings = [];
+      this.fxRingPool = [];
+      this.fxFlash = [];
+      this.fxFlashPool = [];
     }
 
-    fxDot(x, y, opt = {}) {
+    // v29: 호출부에서 opt 객체를 만들지 않아도 되는 원시 인자 버전 (GC·할당 절약)
+    fxDotRaw(x, y, r, color, vx, vy, life, grow, depth, alpha) {
       if (!this.fxDots) this.fxInit();
-      const r = opt.r || 5;
-      const life = opt.life || 0.34;
       let d = this.fxDotPool.pop();
       if (!d) {
-        if (this.fxDots.length >= 240) {
+        if (this.fxDots.length >= 220) {
           d = this.fxDots.shift();
         } else {
-          d = this.add.image(x, y, 'dot_tex').setDepth(opt.depth || 15);
+          d = this.add.image(x, y, 'dot_tex').setDepth(depth || 15);
         }
       }
       if (!d) return;
+      const dp = depth || 15;
       d.setPosition(x, y)
         .setDisplaySize(r * 2, r * 2)
-        .setTint(opt.color === undefined ? 0xffffff : opt.color)
-        .setAlpha(opt.alpha === undefined ? 1 : opt.alpha)
+        .setTint(color === undefined ? 0xffffff : color)
+        .setAlpha(alpha === undefined ? 1 : alpha)
         .setVisible(true);
-      d.fxVx = opt.vx || 0;
-      d.fxVy = opt.vy || 0;
+      if (d.depth !== dp) d.setDepth(dp);
+      d.fxVx = vx || 0;
+      d.fxVy = vy || 0;
       d.fxAge = 0;
-      d.fxLife = life;
+      d.fxLife = life || 0.34;
       d.fxR = r;
-      d.fxGrow = opt.grow || 0;
-      d.fxA0 = opt.alpha === undefined ? 1 : opt.alpha;
+      d.fxGrow = grow || 0;
+      d.fxA0 = alpha === undefined ? 1 : alpha;
       this.fxDots.push(d);
+    }
+
+    fxDot(x, y, opt = {}) {
+      this.fxDotRaw(x, y, opt.r || 5, opt.color === undefined ? 0xffffff : opt.color, opt.vx || 0, opt.vy || 0,
+        opt.life || 0.34, opt.grow || 0, opt.depth || 15, opt.alpha === undefined ? 1 : opt.alpha);
     }
 
     // 사방으로 튀는 반짝 스파크
     fxSpark(x, y, color, n = 8, opt = {}) {
       const speed = opt.speed || 150;
       const r0 = opt.r0 || 6;
+      const rBase = opt.r || 4;
+      const life = opt.life || 0.34;
+      const depth = opt.depth || 15;
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
         const sp = speed * (0.35 + Math.random() * 0.9);
-        this.fxDot(x + Math.cos(a) * r0, y + Math.sin(a) * r0, {
-          r: (opt.r || 4) * (0.6 + Math.random() * 0.7),
-          color,
-          vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp,
-          life: (opt.life || 0.34) * (0.7 + Math.random() * 0.6),
-          depth: opt.depth || 15,
-        });
+        this.fxDotRaw(x + Math.cos(a) * r0, y + Math.sin(a) * r0,
+          rBase * (0.6 + Math.random() * 0.7), color,
+          Math.cos(a) * sp, Math.sin(a) * sp,
+          life * (0.7 + Math.random() * 0.6), 0, depth, 1);
       }
     }
 
-    // 퍼져 나가는 충격파 링 (발사체·폭발·진화 연출)
+    // v29: 퍼져 나가는 충격파 링 — 도형 Arc + tween 대신 풀링 이미지(ring_tex). updateFx에서 성장·소멸.
     fxRing(x, y, r, color, opt = {}) {
-      const dur = opt.dur || 300;
-      const ring = this.add.circle(x, y, Math.max(4, r), color, 0)
-        .setStrokeStyle(opt.width || 4, color, opt.alpha === undefined ? 0.85 : opt.alpha)
-        .setDepth(opt.depth || 14);
-      this.tweens.add({
-        targets: ring,
-        scale: opt.scale || 2.6,
-        alpha: 0,
-        duration: dur,
-        ease: 'Cubic.easeOut',
-        onComplete: () => ring.destroy(),
-      });
+      if (!this.fxDots) this.fxInit();
+      const arr = this.fxRings;
+      let ring = this.fxRingPool.pop();
+      if (!ring) {
+        if (arr.length >= FX_RING_MAX) ring = arr.shift();
+        else ring = this.add.image(x, y, 'ring_tex').setDepth(opt.depth || 14);
+      }
+      if (!ring) return null;
+      const size = Math.max(8, (2 * r) / RING_R_FRAC);
+      const a0 = opt.alpha === undefined ? 0.85 : opt.alpha;
+      const dp = opt.depth || 14;
+      ring.setPosition(x, y).setDisplaySize(size, size).setTint(color).setAlpha(a0).setVisible(true);
+      if (ring.depth !== dp) ring.setDepth(dp);
+      ring.fxAge = 0;
+      ring.fxLife = Math.max(0.05, (opt.dur || 300) / 1000);
+      ring.fxBase = ring.scaleX;
+      ring.fxS1 = opt.scale || 2.6;
+      ring.fxA0 = a0;
+      arr.push(ring);
       return ring;
     }
 
@@ -3494,38 +3599,109 @@
       });
     }
 
+    // v29: 피격 플래시 — 도형 Arc + tween 대신 풀링 이미지(flash_tex)
+    hitFlash(x, y, size, color) {
+      if (!this.fxDots) this.fxInit();
+      const arr = this.fxFlash;
+      let f = this.fxFlashPool.pop();
+      if (!f) {
+        if (arr.length >= FX_FLASH_MAX) f = arr.shift();
+        else f = this.add.image(x, y, 'flash_tex').setDepth(16);
+      }
+      if (!f) return;
+      f.setPosition(x, y).setDisplaySize(size, size).setTint(color || 0xffffff).setAlpha(0.9).setVisible(true);
+      if (f.depth !== 16) f.setDepth(16);
+      f.flAge = 0; f.flLife = 0.19; f.flBase = f.scaleX; f.flA0 = 0.9;
+      arr.push(f);
+    }
+
     updateFx(dt) {
+      // 스파크 도트
       const dots = this.fxDots;
-      if (!dots || !dots.length) return;
-      for (let i = dots.length - 1; i >= 0; i--) {
-        const d = dots[i];
-        d.fxAge += dt;
-        if (d.fxAge >= d.fxLife) {
-          d.setVisible(false);
-          dots.splice(i, 1);
-          if (this.fxDotPool.length < 240) this.fxDotPool.push(d);
-          continue;
+      if (dots && dots.length) {
+        for (let i = dots.length - 1; i >= 0; i--) {
+          const d = dots[i];
+          d.fxAge += dt;
+          if (d.fxAge >= d.fxLife) {
+            d.setVisible(false);
+            dots.splice(i, 1);
+            if (this.fxDotPool.length < 220) this.fxDotPool.push(d);
+            continue;
+          }
+          const k = d.fxAge / d.fxLife;
+          if (d.fxVx || d.fxVy) {
+            d.x += d.fxVx * dt;
+            d.y += d.fxVy * dt;
+            d.fxVx *= 0.90;
+            d.fxVy *= 0.90;
+          }
+          if (d.fxGrow) {
+            const s = Math.max(0.4, d.fxR + d.fxGrow * k);
+            d.setDisplaySize(s * 2, s * 2);
+          }
+          d.setAlpha(d.fxA0 * (1 - k) * (1 - k * 0.3));
         }
-        const k = d.fxAge / d.fxLife;
-        if (d.fxVx || d.fxVy) {
-          d.x += d.fxVx * dt;
-          d.y += d.fxVy * dt;
-          d.fxVx *= 0.90;
-          d.fxVy *= 0.90;
+      }
+      // v29: 충격파 링 (Cubic.easeOut 성장 + 페이드)
+      const rings = this.fxRings;
+      if (rings && rings.length) {
+        for (let i = rings.length - 1; i >= 0; i--) {
+          const r = rings[i];
+          r.fxAge += dt;
+          if (r.fxAge >= r.fxLife) {
+            r.setVisible(false);
+            rings.splice(i, 1);
+            if (this.fxRingPool.length < FX_RING_MAX) this.fxRingPool.push(r);
+            continue;
+          }
+          const k = r.fxAge / r.fxLife;
+          const e = 1 - (1 - k) * (1 - k) * (1 - k);
+          r.setScale(r.fxBase * (1 + (r.fxS1 - 1) * e));
+          r.setAlpha(r.fxA0 * (1 - e));
         }
-        if (d.fxGrow) {
-          const s = d.fxR + d.fxGrow * k;
-          d.setDisplaySize(s * 2, s * 2);
+      }
+      // v29: 피격 플래시 (선형 성장 + 페이드)
+      const fls = this.fxFlash;
+      if (fls && fls.length) {
+        for (let i = fls.length - 1; i >= 0; i--) {
+          const f = fls[i];
+          f.flAge += dt;
+          if (f.flAge >= f.flLife) {
+            f.setVisible(false);
+            fls.splice(i, 1);
+            if (this.fxFlashPool.length < FX_FLASH_MAX) this.fxFlashPool.push(f);
+            continue;
+          }
+          const k = f.flAge / f.flLife;
+          f.setScale(f.flBase * (1 + 1.1 * k));
+          f.setAlpha(f.flA0 * (1 - k));
         }
-        d.setAlpha(d.fxA0 * (1 - k) * (1 - k * 0.3));
+      }
+      // v29: 데미지 숫자 (풀링 텍스트, tween 대신 직접 이동·소멸)
+      const fp = this._floatPool;
+      if (fp && fp.length) {
+        for (let i = 0; i < fp.length; i++) {
+          const o = fp[i];
+          if (!o.active) continue;
+          o.fxAge += dt;
+          const k = o.fxAge / o.fxLife;
+          if (k >= 1) {
+            o.setVisible(false).setActive(false).setScale(1);
+            continue;
+          }
+          o.y = o.fxY0 - o.fxDist * k;
+          o.setAlpha(1 - k);
+          if (o.fxPop) {
+            const t2 = Math.min(1, o.fxAge / 0.11);
+            const back = 1 + 2.70158 * Math.pow(t2 - 1, 3) + 1.70158 * Math.pow(t2 - 1, 2); // Back.easeOut
+            o.setScale(0.55 + 0.63 * back);
+          }
+        }
       }
     }
 
     // v22: 월드 장식 — 개별 오브젝트 118개(컨테이너+자식) 대신 정적 Graphics 한 장에 그려 드로우콜 절약
-    spawnWorldLandmarks() {
-      const id = this.stage.id;
-      const g = this.decorGfx || (this.decorGfx = this.add.graphics().setDepth(3));
-      this.decorGfx = g;
+    drawWorldLandmarks(g, id) {
       const OUT = 0x1e1b4b;
       const count = 118;
       const shadow = (x, y, w) => { g.fillStyle(OUT, 0.16); g.fillEllipse(x, y + 18, w, 16); };
@@ -4055,7 +4231,10 @@
       if (this.joy.active) { vx = this.joy.dx; vy = this.joy.dy; }
 
       const onPaint = this.isOnPainted(this.player.x, this.player.y);
-      $('hud-color-buff').classList.toggle('hidden', !onPaint);
+      if (this._onPaintShown !== onPaint) {
+        this._onPaintShown = onPaint;
+        $('hud-color-buff').classList.toggle('hidden', !onPaint);
+      }
 
       const len = Math.hypot(vx, vy);
       let nx = 0, ny = 0;
@@ -4099,13 +4278,9 @@
           if ((p.trailAt || 0) > time) return;
           p.trailAt = time + 55;
           const tc = TRAIL_COLOR[p.texture && p.texture.key] || 0xffd400;
-          this.fxDot(p.x, p.y, {
-            r: (p.trailR || 5) * (this.feverTimer > 0 ? 1.25 : 1),
-            color: this.feverTimer > 0 ? PALETTE[Math.floor(Math.random() * PALETTE.length)] : tc,
-            life: 0.26,
-            grow: 3,
-            depth: 10,
-          });
+          const feverOn = this.feverTimer > 0;
+          this.fxDotRaw(p.x, p.y, (p.trailR || 5) * (feverOn ? 1.25 : 1),
+            feverOn ? PALETTE[Math.floor(Math.random() * PALETTE.length)] : tc, 0, 0, 0.26, 3, 10, 1);
         });
       }
 
@@ -4130,9 +4305,9 @@
         const ry = this.player.y + Math.sin(ang) * rad;
         r.setPosition(rx, ry).setRotation(ang + Math.PI / 2);
         if (Math.random() < 0.12) this.stampSplash(rx, ry, 42, PALETTE[idx % PALETTE.length]);
-        // v24: 롤러 꼬리 반짝이
+        // v24: 롤러 꼬리 반짝이 (v29: 풀링 스파크를 원시 인자로 직접 호출)
         if (Math.random() < 0.45) {
-          this.fxDot(rx, ry, { r: 3.5, color: PALETTE[idx % PALETTE.length], life: 0.26, depth: 10, grow: 2 });
+          this.fxDotRaw(rx, ry, 3.5, PALETTE[idx % PALETTE.length], 0, 0, 0.26, 2, 10, 1);
         }
         this.enemies.getChildren().forEach((e) => {
           if (Phaser.Math.Distance.Between(rx, ry, e.x, e.y) < 34) {
@@ -4149,11 +4324,16 @@
       const view = this.cameras.main.worldView;
       this.enemies.getChildren().forEach((e) => {
         if (!e.active) return;
+        // v29: 피격 화이트 플래시 복원 (예전엔 피격마다 delayedCall 타이머를 만들었다)
+        if (e.flashUntil && time >= e.flashUntil) { e.flashUntil = 0; this.refreshEnemyTint(e); }
         // 화면 근처 몬스터만 말랑 젤리 움직임(스쿼시) — 멀리 있는 개체는 건너뛴다
+        // v29: 넉백 스쿼시도 피격마다 tween 대신 여기서 함께 계산
         if (e.baseScaleX && e.x > view.x - 120 && e.x < view.right + 120 && e.y > view.y - 120 && e.y < view.bottom + 120) {
           if (e.wobPhase === undefined) e.wobPhase = Math.random() * Math.PI * 2;
           const w = Math.sin(time * 0.009 + e.wobPhase) * 0.07;
-          e.setScale(e.baseScaleX * (1 + w), e.baseScaleY * (1 - w));
+          let sq = 0;
+          if (e.squashUntil && time < e.squashUntil) sq = 0.14 * ((e.squashUntil - time) / 75);
+          e.setScale(e.baseScaleX * (1 + w) * (1 + sq), e.baseScaleY * (1 - w) * (1 - sq));
         }
         if (time < (e.frozenUntil || 0)) {
           e.setVelocity(0, 0);
@@ -4212,6 +4392,21 @@
       if (this.elapsed >= this.nextPickupAt) {
         this.nextPickupAt = this.elapsed + 7 + Math.random() * 5;
         if (this.pickups.countActive() < 18) this.spawnPickup();
+      }
+      // v29: 발사체 소프트 캡 — 화면 밖으로 멀리 날아간 것부터 정리(보이는 발사체는 건드리지 않는다)
+      if (this.projectiles && time > (this._projPruneAt || 0)) {
+        this._projPruneAt = time + 400;
+        const pl = this.projectiles.getLength();
+        if (pl > PROJ_CAP) {
+          const list = this.projectiles.getChildren();
+          let over = pl - PROJ_CAP + 20;
+          for (let i = 0; i < list.length && over > 0; i++) {
+            const p = list[i];
+            if (!p.active) continue;
+            const dx = p.x - this.player.x, dy = p.y - this.player.y;
+            if (dx * dx + dy * dy > 560 * 560) { p.destroy(); over--; }
+          }
+        }
       }
     }
 
@@ -4791,8 +4986,8 @@
 
       // v24: 화이트 플래시 — 맞은 순간 1~2프레임 하얗게 번쩍인다
       e.setTintFill(0xffffff);
-      if (e.flashTimer) e.flashTimer.remove(false);
-      e.flashTimer = this.time.delayedCall(crit ? 85 : 55, () => { if (e.active) this.refreshEnemyTint(e); });
+      // v29: delayedCall 타이머 대신 e.flashUntil — 적 순회 루프에서 제 시간에 복원(피격당 타이머 생성 제거)
+      e.flashUntil = nowMs + (crit ? 85 : 55);
 
       // v24: 히트스톱 — 크리티컬·강타·보스 피격 순간 짧게 멈춰 손맛을 준다 (쿨다운으로 답답함 방지)
       if (!this.hitstopCooldownAt || nowMs > this.hitstopCooldownAt) {
@@ -4832,7 +5027,7 @@
         const ang = Math.atan2(e.y - srcY, e.x - srcX);
         e.x += Math.cos(ang) * (knock * 0.58);
         e.y += Math.sin(ang) * (knock * 0.58);
-        this.tweens.add({ targets: e, scaleX: e.scaleX * 1.14, scaleY: e.scaleY * 0.86, yoyo: true, duration: 75 });
+        e.squashUntil = nowMs + 75; // v29: 피격마다 tween 대신 적 루프에서 스쿼시 계산
       }
 
       if (e.hp <= 0) this.killEnemy(e, srcX, srcY);
@@ -5148,8 +5343,10 @@
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const d = 20 + Math.random() * 130;
-        const g = this.gems.create(x + Math.cos(a) * d * 0.3, y + Math.sin(a) * d * 0.3, (big && i % 5 === 0) ? 'gem_dia' : 'gem_xp').setDepth(6);
-        g.gemType = (big && i % 5 === 0) ? 'dia' : 'xp';
+        const gtype = (big && i % 5 === 0) ? 'dia' : 'xp';
+        if (this.gems.getLength() >= GEM_CAP) { this.grantGemDirect(gtype); continue; } // v29: 보석 상한
+        const g = this.gems.create(x + Math.cos(a) * d * 0.3, y + Math.sin(a) * d * 0.3, gtype === 'dia' ? 'gem_dia' : 'gem_xp').setDepth(6);
+        g.gemType = gtype;
         g.suckAt = this.time.now + 320 + Math.random() * 180;
         g.suckSpeed = 520 + Math.random() * 220;
         this.tweens.add({
@@ -5217,7 +5414,26 @@
       if (!this.hpFill) return;
       this.hpFill.setSize(Math.max(0, (this.hp / this.maxHp) * 50), 5);
     }
+    // v29: 경험치 지급 공통 경로 (보석 획득과 상한 초과 직접 합산이 같은 규칙을 쓰도록 분리)
+    gainXp(amount) {
+      this.xp += amount;
+      if (this.xp >= this.nextXp) {
+        this.xp -= this.nextXp;
+        this.lv++;
+        if (this.lv === 2 && !this.firstLevelAt) this.firstLevelAt = this.elapsed;
+        this.nextXp = Math.round(this.nextXp * 1.28 + 5);
+        this.queueLevelUp();
+      }
+    }
+
+    // v29: 보석 상한(GEM_CAP) 초과 드롭은 스프라이트를 만들지 않고 즉시 보상으로 합산 (경제는 동일)
+    grantGemDirect(type) {
+      if (type === 'dia') this.runGems += Math.max(1, Math.round(2 * this.hyperReward));
+      else this.gainXp(Math.round((this.xpPerGem || 3) * (this.elapsed < 120 ? 1.05 : 1)));
+    }
+
     dropGem(x, y, type) {
+      if (this.gems.getLength() >= GEM_CAP) { this.grantGemDirect(type); return null; }
       const g = this.gems.create(x, y, type === 'dia' ? 'gem_dia' : 'gem_xp').setDepth(6);
       g.gemType = type;
       return g;
@@ -5233,19 +5449,7 @@
       else this.gemChain = 0;
       this.gemChainAt = gnow;
       SFX.playGemChain(this.gemChain);
-      if (type === 'dia') {
-        this.runGems += Math.max(1, Math.round(2 * this.hyperReward));
-      } else {
-        const earlyXp = this.elapsed < 120 ? 1.05 : 1;
-        this.xp += Math.round((this.xpPerGem || 3) * earlyXp);
-        if (this.xp >= this.nextXp) {
-          this.xp -= this.nextXp;
-          this.lv++;
-          if (this.lv === 2 && !this.firstLevelAt) this.firstLevelAt = this.elapsed;
-          this.nextXp = Math.round(this.nextXp * 1.28 + 5);
-          this.queueLevelUp();
-        }
-      }
+      this.grantGemDirect(type);
     }
 
     onPlayerHit(player, enemy) {
@@ -5322,9 +5526,7 @@
     showFloatText(x, y, msg, color = '#1e1b4b', size = 15, opts = null) {
       if (!this._floatPool || this._floatPool.some((o) => !o.scene)) {
         this._floatPool = [];
-      }
-      if (!this._floatPool.length) {
-        for (let i = 0; i < 28; i++) {
+        for (let i = 0; i < FLOAT_POOL_N; i++) {
           const obj = this.add.text(-999, -999, '', {
             fontFamily: 'Jua',
             fontSize: '16px',
@@ -5335,24 +5537,22 @@
           this._floatPool.push(obj);
         }
       }
-      const t = this._floatPool.find((o) => !o.active);
-      if (!t) return;
-      t.setText(msg).setColor(color).setFontSize(`${size}px`).setPosition(x, y).setAlpha(1).setVisible(true).setActive(true);
+      const o = this._floatPool.find((q) => !q.active);
+      if (!o) return;
+      // v29: 색·크기는 바뀔 때만 스타일을 다시 쓴다 (setColor/setFontSize 각각이 텍스트 캔버스를 다시 굽는다)
+      const fs = `${size}px`;
+      if (o.style.color !== color) o.setColor(color);
+      if (o.style.fontSize !== fs) o.setFontSize(fs);
+      o.setText(msg);
       // v24: 크리티컬·강타 숫자는 톡 튀는 팝업으로 (크기·색상 차등)
+      // v29: tween 대신 updateFx에서 직접 이동·페이드·팝 스케일을 계산 (팝업당 tween 1~2개 제거)
       const pop = !!(opts && opts.pop);
-      t.setScale(pop ? 0.55 : 1);
-      if (pop) {
-        this.tweens.add({ targets: t, scale: 1.18, duration: 110, ease: 'Back.easeOut' });
-      }
-      this.tweens.add({
-        targets: t,
-        y: y - (pop ? 40 : 30),
-        alpha: 0,
-        duration: pop ? 620 : 480,
-        onComplete: () => {
-          t.setVisible(false).setActive(false).setScale(1);
-        },
-      });
+      o.setPosition(x, y).setAlpha(1).setScale(pop ? 0.55 : 1).setVisible(true).setActive(true);
+      o.fxAge = 0;
+      o.fxLife = pop ? 0.62 : 0.48;
+      o.fxY0 = y;
+      o.fxDist = pop ? 40 : 30;
+      o.fxPop = pop;
     }
 
     // v23: 보석을 몰아 먹어 레벨업이 겹치면 순서대로 카드를 띄운다
