@@ -850,6 +850,72 @@ window.GameData = (() => {
 
   const PALETTE = [0xff4d8d, 0x00b4ff, 0xffd400, 0x10d998, 0xa855f7, 0xff7a00];
 
+  // ================= v31: 🎨 전투력 — 단일 공식 =================
+  // 로비·결과·뽑기·강화 어디서나 같은 값(powerOf)을 쓴다. 과장 없이 실제 성장을 그대로 곱으로 합성한다.
+  //   전투력 = 1000
+  //     × 영웅 공격력(atkMult) × 영웅 레벨(1+(lv-1)×0.12)
+  //     × 연구소 물감 파워(1+atk×0.10) × 기타 연구소 강화(1+기타레벨합×0.02)
+  //     × 무기 숙련(1+(발견무기-1)×0.04 + 진화×0.08)
+  //     × 팔레트 룬(1+해금룬×0.03)
+  //     × 생존 티어(1+티어단계×0.10)
+  //     × 비밀(1+개수×0.03) × VIP(1.15) × 광고제거 부스트(1.10)
+  const powerOf = (s) => {
+    const save = s || getSave();
+    const hero = HEROES.find((h) => h.id === save.selectedHero) || HEROES[0];
+    const hl = Math.max(1, Number((save.heroLevels || {})[hero.id]) || 1);
+    const up = save.upgrades || {};
+    const atkLv = Math.max(0, Number(up.atk) || 0);
+    const otherLv = UPGRADES.filter((it) => it.k !== 'atk').reduce((a, it) => a + Math.max(0, Number(up[it.k]) || 0), 0);
+    const wepN = Math.min(14, Math.max(1, (save.discoveredWeapons || ['hammer']).length || 1));
+    const evo = Math.max(0, Number(save.totalEvolutions) || 0);
+    const runeN = Array.isArray(save.arcanaUnlocked) ? save.arcanaUnlocked.length : ARCANA_STARTERS.length;
+    const best = Math.max(Number(save.bestTime) || 0, Number(save.endlessBest) || 0);
+    const tier = tierFor(best);
+    const tierStep = tier ? TIERS.indexOf(tier) + 1 : 0;
+    const secN = Array.isArray(save.secretsUnlocked) ? save.secretsUnlocked.length : 0;
+    const heroMul = hero.atkMult * (1 + (hl - 1) * 0.12);
+    const labMul = (1 + atkLv * 0.10) * (1 + otherLv * 0.02);
+    const wepMul = 1 + (wepN - 1) * 0.04 + evo * 0.08;
+    const runeMul = 1 + runeN * 0.03;
+    const tierMul = 1 + tierStep * 0.10;
+    const extraMul = (1 + secN * 0.03) * (save.vipActive ? 1.15 : 1) * (save.noAdsBoost ? 1.10 : 1);
+    const raw = 1000 * heroMul * labMul * wepMul * runeMul * tierMul * extraMul;
+    return Math.max(1, Math.round(raw));
+  };
+  // 한글 단위(만·억·조·경) / 영문 단위(K·M·B·T·Qa) — 툴팁에는 3자리 콤마 원문을 병기한다
+  const trimPow = (x) => {
+    if (x >= 100) return String(Math.round(x));
+    return (x >= 10 ? x.toFixed(1) : x.toFixed(2)).replace(/\.0+$/, '');
+  };
+  const fmtPower = (n, en) => {
+    const v = Math.max(0, Math.round(Number(n) || 0));
+    const useEn = en !== undefined ? !!en : !!(window.I18N && window.I18N.isEn);
+    if (useEn) {
+      const units = [[1e15, 'Qa'], [1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+      for (const [u, s] of units) if (v >= u) return trimPow(v / u) + s;
+      return String(v);
+    }
+    const units = [[1e16, '경'], [1e12, '조'], [1e8, '억'], [1e4, '만']];
+    for (const [u, s] of units) if (v >= u) return trimPow(v / u) + s;
+    return v.toLocaleString('ko-KR');
+  };
+  const fmtPowerFull = (n) => Math.max(0, Math.round(Number(n) || 0)).toLocaleString('ko-KR');
+  // 추천 장착: 장착 영웅별 실제 전투력 기여(공격력 × 레벨 배율)가 가장 높은 영웅
+  const heroScore = (save, h) => {
+    const lv = Math.max(1, Number((save.heroLevels || {})[h.id]) || 1);
+    return h.atkMult * (1 + (lv - 1) * 0.12);
+  };
+  const bestHeroFor = (save) => {
+    let best = HEROES[0];
+    let score = -1;
+    HEROES.forEach((h) => {
+      if (!(save.unlocked || []).includes(h.id)) return;
+      const sc = heroScore(save, h);
+      if (sc > score + 1e-9) { score = sc; best = h; }
+    });
+    return best;
+  };
+
   const DEFAULT_SAVE = {
     coins: 250,
     gems: 350,
@@ -892,6 +958,13 @@ window.GameData = (() => {
     endlessBest: 0,
     stageClears: 0,
     bestCombo: 0,
+    // v31: 뽑기 UX · 원탭 정비 · 가이드 퀘스트
+    totalPulls: 0,
+    dupes: {},
+    gachaSkip: true,
+    autoEquipUsed: false,
+    guideStep: 0,
+    guideSkipped: false,
   };
 
   const KEY = 'color_splash_save_v3';
@@ -900,10 +973,13 @@ window.GameData = (() => {
   const freshSave = () => JSON.parse(JSON.stringify(DEFAULT_SAVE));
 
   const load = () => {
+    let rawObj = null;
     try {
       const raw = localStorage.getItem(KEY) || localStorage.getItem('color_splash_save_v1');
-      save = raw ? { ...freshSave(), ...JSON.parse(raw) } : freshSave();
+      rawObj = raw ? JSON.parse(raw) : null;
+      save = rawObj ? { ...freshSave(), ...rawObj } : freshSave();
     } catch {
+      rawObj = null;
       save = freshSave();
     }
     // v24: 룬 해금 목록 마이그레이션 (기본 3종은 항상 포함)
@@ -912,6 +988,16 @@ window.GameData = (() => {
     // v28: 기존 세이브는 이미 플레이한 것으로 보고 첫 3판 보호에서 제외한다
     if (typeof save.totalRuns !== 'number') save.totalRuns = (save.bestTime > 0 || save.totalKills > 0) ? 3 : 0;
     if (typeof save.totalEvolutions !== 'number') save.totalEvolutions = 0;
+    // v31: 기존 세이브 마이그레이션
+    if (typeof save.totalPulls !== 'number') save.totalPulls = 0;
+    if (!save.dupes || typeof save.dupes !== 'object' || Array.isArray(save.dupes)) save.dupes = {};
+    if (typeof save.gachaSkip !== 'boolean') save.gachaSkip = true; // v31 기본값: 연출 스킵 ON
+    if (typeof save.autoEquipUsed !== 'boolean') save.autoEquipUsed = false;
+    if (typeof save.guideSkipped !== 'boolean') save.guideSkipped = false;
+    if (!rawObj || typeof rawObj.guideStep !== 'number') {
+      // v31 이전 세이브: 이미 충분히 플레이했으면 가이드를 다시 띄우지 않는다
+      save.guideStep = ((save.totalRuns || 0) >= 5 || (save.stageClears || 0) >= 1 || (save.bestTime || 0) >= 120) ? 5 : 0;
+    }
     // 이미 조건을 달성한 카드는 첫 실행 시 함께 열어 준다
     ARCANA.forEach((a) => {
       if (save.arcanaUnlocked.includes(a.id)) return;
@@ -994,5 +1080,10 @@ window.GameData = (() => {
     getHero: (id) => HEROES.find((h) => h.id === id) || HEROES[0],
     getStage: (id) => STAGES.find((s) => s.id === id) || STAGES[0],
     getArcana: (id) => ARCANA.find((a) => a.id === id) || null,
+    powerOf,
+    fmtPower,
+    fmtPowerFull,
+    heroScore,
+    bestHeroFor,
   };
 })();

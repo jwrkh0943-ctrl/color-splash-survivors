@@ -1,5 +1,5 @@
 (() => {
-  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, ARCANA, ARCANA_STARTERS, arcanaProgress, arcanaUnlocked: isArcanaUnlocked, UPGRADES, HYPER, PALETTE, TIERS, tierFor, nextTier, getSave, persist, getHero, getStage, getArcana, getDailyChallenge, dateKey, exportCode, importCode } = window.GameData;
+  const { HEROES, WEAPONS, PASSIVES, MOBS, STAGES, QUESTS, SECRETS, ARCANA, ARCANA_STARTERS, arcanaProgress, arcanaUnlocked: isArcanaUnlocked, UPGRADES, HYPER, PALETTE, TIERS, tierFor, nextTier, getSave, persist, getHero, getStage, getArcana, getDailyChallenge, dateKey, exportCode, importCode, powerOf, fmtPower, fmtPowerFull, heroScore, bestHeroFor } = window.GameData;
   const Billing = window.Billing;
   const SFX = window.SoundFX;
   const I18N = window.I18N;
@@ -171,6 +171,11 @@
   let recordTab = 'quest';
   let runDaily = false; // v19: 일일 도전 전투 여부
   let goBackToGameover = false; // 결과 화면 → 상점 → 닫으면 결과 화면으로 복귀
+  // v31: 원탭 정비 상태
+  let upgQty = '1';            // 연구소 강화 수량 '1' | '10' | 'max'
+  let heroQty = '1';           // 영웅 레벨업 수량
+  let mergeIncludeHigh = false; // 일괄 합성: EPIC·LEGENDARY 중복 포함 여부(기본 잠금)
+  let gachaLast = null;        // 마지막 뽑기 결과(가챠 드로어에 요약 표시)
 
   // 하단 토스트 안내
   function showToast(msg) {
@@ -224,6 +229,152 @@
 
   // ---------- 로비 UI 동기화 ----------
   const $ = (id) => document.getElementById(id);
+
+  // ================= v31: 🎨 전투력 배지 · 델타 팝 =================
+  function renderPowerBadge() {
+    const save = getSave();
+    const p = powerOf(save);
+    const el = $('val-power');
+    if (el) el.textContent = fmtPower(p);
+    const badge = $('power-badge');
+    if (badge) {
+      badge.title = t('power.title', { n: fmtPowerFull(p) });
+      badge.dataset.power = String(p);
+    }
+    return p;
+  }
+  function showPowerDelta(oldV, newV) {
+    const el = $('power-delta');
+    if (!el) return;
+    const d = newV - oldV;
+    if (!d) return;
+    el.textContent = d > 0 ? `+${fmtPowerFull(d)} ↑` : `${fmtPowerFull(d)} ↓`;
+    el.classList.toggle('down', d < 0);
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
+    clearTimeout(showPowerDelta._t);
+    showPowerDelta._t = setTimeout(() => el.classList.remove('pop'), 1600);
+  }
+  // 장비·강화·뽑기 등으로 전투력이 바뀐 직후 호출 — 배지 갱신 + 델타 팝
+  function refreshPower(prev) {
+    const p = renderPowerBadge();
+    if (prev !== undefined && prev !== null) showPowerDelta(prev, p);
+    return p;
+  }
+  // 전투력 계산 근거를 한 줄로 (툴팁·QA용)
+  function powerBreakdown(save) {
+    const hero = getHero(save.selectedHero);
+    const hl = Math.max(1, save.heroLevels[hero.id] || 1);
+    const up = save.upgrades || {};
+    const atkLv = up.atk || 0;
+    const otherLv = UPGRADES.filter((it) => it.k !== 'atk').reduce((a, it) => a + (up[it.k] || 0), 0);
+    const wepN = Math.min(14, Math.max(1, (save.discoveredWeapons || []).length));
+    const runeN = (save.arcanaUnlocked || []).length;
+    const best = Math.max(save.bestTime || 0, save.endlessBest || 0);
+    const tr = tierFor(best);
+    const tierStep = tr ? TIERS.indexOf(tr) + 1 : 0;
+    return {
+      power: powerOf(save), hero: hero.id, heroAtk: hero.atkMult, heroLv: hl,
+      atkLv, otherLv, weapons: wepN, evolutions: save.totalEvolutions || 0, runes: runeN,
+      tierStep, secrets: (save.secretsUnlocked || []).length, vip: !!save.vipActive, boost: !!save.noAdsBoost,
+    };
+  }
+
+  // ================= v31: 🎯 90초 가이드 퀘스트 (좌상단 1줄) =================
+  const GUIDE_STEPS = [
+    { id: 'play', key: 'guide.play', route: () => beginBattle(false), done: (s) => (s.totalRuns || 0) >= 1, reward: { coins: 100 } },
+    { id: 'upgrade', key: 'guide.upgrade', route: () => openDrawer('upgrade'), done: (s) => UPGRADES.reduce((a, it) => a + (s.upgrades[it.k] || 0), 0) >= 1, reward: { coins: 150 } },
+    { id: 'gacha', key: 'guide.gacha', route: () => openDrawer('gacha'), done: (s) => (s.totalPulls || 0) >= 1, reward: { gems: 50 } },
+    { id: 'equip', key: 'guide.equip', route: () => openDrawer('heroes'), done: (s) => !!s.autoEquipUsed, reward: { coins: 200 } },
+    { id: 'goal', key: 'guide.goal', route: () => openDrawer('stages'), done: (s) => (s.stageClears || 0) >= 1, reward: { gems: 100, coins: 300 } },
+  ];
+  function guideStepIdx(save) {
+    if (save.guideSkipped) return -1;
+    const idx = Math.max(0, Math.min(GUIDE_STEPS.length, Number(save.guideStep) || 0));
+    return idx >= GUIDE_STEPS.length ? -1 : idx;
+  }
+  function guideRewardText(r) {
+    const parts = [];
+    if (r.gems) parts.push(t('guide.rewardGems', { n: r.gems }));
+    if (r.coins) parts.push(t('guide.rewardCoins', { n: r.coins }));
+    return parts.join(' ');
+  }
+  function guidePop(rewardTxt) {
+    const old = document.querySelector('.guide-pop');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.className = 'guide-pop';
+    el.innerHTML = `<b>🎯 ${t('guide.tag')} ✓</b><span>${rewardTxt}</span>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1700);
+  }
+  // 달성한 목표를 자동 완료 처리하고 보상을 '팡' 지급한다
+  function advanceGuide(save) {
+    if (save.guideSkipped) return false;
+    let step = Math.max(0, Number(save.guideStep) || 0);
+    let advanced = false;
+    while (step < GUIDE_STEPS.length && GUIDE_STEPS[step].done(save)) {
+      const cur = GUIDE_STEPS[step];
+      if (cur.reward.gems) save.gems += cur.reward.gems;
+      if (cur.reward.coins) save.coins += cur.reward.coins;
+      step++;
+      advanced = true;
+      const rtxt = guideRewardText(cur.reward);
+      setTimeout(() => {
+        showToast(t('guide.done', { reward: rtxt }));
+        SFX.playFever();
+        guidePop(rtxt);
+      }, 260);
+    }
+    if (step !== save.guideStep) { save.guideStep = step; persist(); }
+    return advanced;
+  }
+  function renderGuide(save) {
+    const pill = $('guide-pill');
+    if (!pill) return;
+    const idx = guideStepIdx(save);
+    if (idx < 0) { pill.classList.add('hidden'); return; }
+    pill.classList.remove('hidden');
+    const step = GUIDE_STEPS[idx];
+    const txt = $('guide-text');
+    if (txt) txt.textContent = t(step.key);
+    pill.dataset.step = step.id;
+    const sk = $('guide-skip');
+    if (sk) sk.title = t('guide.skip');
+  }
+
+  // 한 번에 받을 수 있는 패스 보상 (상점 패스 탭 · 로비 레드닷 공용)
+  const PASS_TIERS = [
+    { req: 15, gems: 100, coins: 0 },
+    { req: 35, gems: 0, coins: 300 },
+    { req: 60, gems: 250, coins: 0 },
+  ];
+  function claimablePassCount(save) {
+    return PASS_TIERS.filter((tier, idx) => save.bestPaint >= tier.req && !save.passClaims.includes(idx)).length;
+  }
+  function canAffordAnyUpgrade(save) {
+    return UPGRADES.some((it) => {
+      const lv = save.upgrades[it.k] || 0;
+      return lv < it.max && save.coins >= it.base + lv * it.step;
+    });
+  }
+  // v31: 로비 도크 레드닷 — 강화·뽑기·수령 가능할 때만
+  function updateLobbyDots(save) {
+    const selH = getHero(save.selectedHero);
+    const selLv = save.heroLevels[selH.id] || 1;
+    const canHero = save.coins >= selLv * 100;
+    const canUpg = canAffordAnyUpgrade(save);
+    const canShop = (!save.starterClaimed) || (!save.noAdsBoost) || claimablePassCount(save) > 0 || !save.dailyClaimed;
+    const canPull = save.gems >= 100;
+    const dots = { 'dot-hero': canHero, 'dot-upgrade': canUpg, 'dot-shop': canShop };
+    Object.keys(dots).forEach((id) => {
+      const el = $(id);
+      if (el) el.classList.toggle('hidden', !dots[id]);
+    });
+    const moreDot = $('more-dot');
+    if (moreDot) moreDot.classList.toggle('hidden', !(hasClaimableQuest(save) || !save.dailyClaimed || canPull || claimablePassCount(save) > 0));
+  }
 
   function fmtTime(sec) {
     const m = String(Math.floor(sec / 60)).padStart(2, '0');
@@ -350,6 +501,7 @@
 
   function renderLobby() {
     const save = getSave();
+    advanceGuide(save); // v31: 달성한 가이드 목표를 먼저 보상 처리(보유 재화 표시 전)
     checkStageAutoUnlock(save);
     $('val-coins').textContent = save.coins.toLocaleString();
     $('val-gems').textContent = save.gems.toLocaleString();
@@ -414,8 +566,10 @@
 
     // v28: 로비에 '다음 해금 목표' 칩 1~2개만 노출 + 더보기 알림 점
     renderLobbyGoals(save);
-    const moreDot = $('more-dot');
-    if (moreDot) moreDot.classList.toggle('hidden', !(hasClaimableQuest(save) || !save.dailyClaimed));
+    // v31: 🎨 전투력 배지 · 🎯 1줄 가이드 · 도크 레드닷
+    renderPowerBadge();
+    renderGuide(save);
+    updateLobbyDots(save);
 
     const langBtn = $('btn-lang');
     if (langBtn) langBtn.textContent = t('lobby.lang');
@@ -462,6 +616,7 @@
     SFX.playTrack('main');
     $('intro-screen').classList.add('hidden');
     $('lobby-ui').classList.remove('hidden');
+    renderLobby(); // v31: 첫 로비 진입 시 전투력 배지·가이드 목표 처리
   };
 
   // v28: 로비 1층은 [영웅][강화][상점][BATTLE START] 4개만 — 나머지는 '더보기' 드로어로
@@ -473,21 +628,69 @@
     };
   }
 
-  // hero drawer / 결과 화면에서 쓰는 영웅 강화
-  function upgradeSelectedHero() {
+  // v31: 🎯 가이드 목표 배지 클릭 → 해당 화면으로 직행 / ✕ → 건너뛰기
+  const guidePillEl = $('guide-pill');
+  if (guidePillEl) {
+    guidePillEl.onclick = (e) => {
+      if (e && e.target && e.target.id === 'guide-skip') return;
+      const save = getSave();
+      const idx = guideStepIdx(save);
+      if (idx < 0) return;
+      SFX.playPop();
+      GUIDE_STEPS[idx].route();
+    };
+    guidePillEl.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); guidePillEl.onclick(e); }
+    };
+    const guideSkipEl = $('guide-skip');
+    if (guideSkipEl) {
+      guideSkipEl.onclick = (e) => {
+        e.stopPropagation();
+        const save = getSave();
+        save.guideSkipped = true;
+        save.guideStep = GUIDE_STEPS.length;
+        persist();
+        SFX.playPop();
+        renderLobby();
+      };
+    }
+  }
+
+  // hero drawer에서 쓰는 영웅 강화 수량 계산 (v31: +1 / +10 / 최대)
+  const heroUpgCost = (lv, n) => {
+    let c = 0;
+    for (let i = 0; i < n; i++) c += (lv + i) * 100;
+    return c;
+  };
+  const heroUpgAffordable = (lv, coins) => {
+    let n = 0, c = 0;
+    while (c + (lv + n) * 100 <= coins) { c += (lv + n) * 100; n++; }
+    return n;
+  };
+  function pickQty(qty, room, affordable) {
+    if (qty === 'max') return Math.min(room, affordable);
+    const want = qty === '10' ? 10 : 1;
+    return Math.min(want, room, affordable);
+  }
+  // v31: 영웅 강화 — 수량(qty)만큼 한 번에 (코인 부족 시 가능한 만큼만)
+  function upgradeSelectedHero(n) {
     const save = getSave();
     const h = HEROES[previewIdx];
     const lv = save.heroLevels[h.id] || 1;
-    const cost = lv * 100;
-    if (save.coins < cost) {
-      alert(t('alert.coinsNeed', { n: cost }));
-      return;
+    const count = Math.max(0, n || 1);
+    const cost = heroUpgCost(lv, count);
+    if (count < 1 || save.coins < cost) {
+      alert(t('hero.needCoins', { n: lv * 100 }));
+      return 0;
     }
+    const prev = powerOf(save);
     save.coins -= cost;
-    save.heroLevels[h.id] = lv + 1;
+    save.heroLevels[h.id] = lv + count;
     persist();
     SFX.playLevelUp();
+    refreshPower(prev);
     renderLobby();
+    return count;
   }
 
   // 언어 전환 (브라우저 언어 자동 감지 + 로비 버튼)
@@ -545,72 +748,10 @@
 
     if (tab === 'gacha') {
       title.textContent = t('drawer.gachaTitle');
-      body.innerHTML = `
-        <div class="card-box" style="text-align:center;padding:22px 16px;">
-          <p class="pick-desc" style="margin-bottom:12px;">${t('gacha.pity', { p: save.pity })}</p>
-          <img src="assets/chars/hero_aurora.png" style="width:92px;height:92px;object-fit:contain;" />
-          <div style="display:flex;gap:8px;justify-content:center;margin-top:16px;">
-            <button class="btn-cartoon btn-blue" id="gacha-1">${t('gacha.one')}</button>
-            <button class="btn-cartoon btn-pink" id="gacha-5">${t('gacha.five')}</button>
-          </div>
-        </div>
-        <p class="pick-desc" style="text-align:center;margin-top:14px;font-size:11px;">${t('gacha.rateShort')}</p>
-      `;
-      $('gacha-1').onclick = () => runGacha(1, 100);
-      $('gacha-5').onclick = () => runGacha(5, 450);
+      renderGacha(save, body);
     } else if (tab === 'heroes') {
       title.textContent = t('drawer.heroesTitle', { n: save.unlocked.length, total: HEROES.length });
-      const selH = HEROES.find((h) => h.id === save.selectedHero) || HEROES[0];
-      const selLv = save.heroLevels[selH.id] || 1;
-      const selCost = selLv * 100;
-      const upgRow = `<div class="hero-upg-row">
-          <span>${selH.icon || '🦸'} ${L(selH)} <b>Lv.${selLv}</b></span>
-          <button class="btn-cartoon btn-yellow" id="btn-hero-upg" style="padding:7px 10px;font-size:11.5px;">${t('lobby.upgrade', { lv: selLv, cost: selCost })}</button>
-        </div>`;
-      body.innerHTML = upgRow + `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">` +
-        HEROES.map((h, idx) => {
-          const unlocked = save.unlocked.includes(h.id);
-          const selected = save.selectedHero === h.id;
-          const lv = save.heroLevels[h.id] || 1;
-          return `
-            <div class="card-box" style="margin:0;text-align:center;border-color:${selected ? '#ff2a78' : '#1e1b4b'};background:${selected ? 'linear-gradient(180deg,#fff0f6,#fffbeb)' : '#fff'};">
-              <div class="rarity-tag rarity-${h.rarity}" style="display:inline-block;margin-bottom:4px;">${h.rarity}</div>
-              <canvas class="hero-card-cv${unlocked ? '' : ' locked'}" width="256" height="256" data-idx="${idx}"></canvas>
-              <div style="font-size:13px;font-weight:700;margin:4px 0 2px;">${L(h)}</div>
-              <div style="font-size:11px;color:#64748b;margin-bottom:2px;">${WEAPONS[h.startWeapon].icon} ${L(WEAPONS[h.startWeapon])}</div>
-              <div class="hero-perk-line">${t(`perk.${h.id}`)}</div>
-              ${unlocked
-                ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} hero-pick-btn" data-idx="${idx}" style="width:100%;padding:6px 8px;font-size:12px;">${selected ? t('hero.selected', { lv }) : t('hero.pick', { lv })}</button>`
-                : `<button class="btn-cartoon btn-yellow hero-gacha-btn" style="width:100%;padding:6px 8px;font-size:12px;">${t('hero.gacha')}</button>`
-              }
-            </div>
-          `;
-        }).join('') + `</div>`;
-      body.querySelectorAll('.hero-card-cv').forEach((cv) => {
-        const h = HEROES[Number(cv.dataset.idx)];
-        if (HeroArt && cv.getContext) HeroArt.renderHero(cv.getContext('2d'), h, { expr: 'happy', t: Number(cv.dataset.idx) * 0.7 });
-      });
-      body.querySelectorAll('.hero-pick-btn').forEach((b) => {
-        b.onclick = () => {
-          const idx = Number(b.dataset.idx);
-          previewIdx = idx;
-          save.selectedHero = HEROES[idx].id;
-          persist();
-          SFX.playBoing();
-          renderLobby();
-          $('drawer-modal').classList.add('hidden');
-        };
-      });
-      body.querySelectorAll('.hero-gacha-btn').forEach((b) => {
-        b.onclick = () => openDrawer('gacha');
-      });
-      const heroUpgBtn = $('btn-hero-upg');
-      if (heroUpgBtn) {
-        heroUpgBtn.onclick = () => {
-          upgradeSelectedHero();
-          openDrawer('heroes');
-        };
-      }
+      renderHeroes(save, body);
     } else if (tab === 'stages') {
       title.textContent = t('drawer.stagesTitle');
       const hyperOn = !!save.hyperMode;
@@ -694,61 +835,368 @@
       });
     } else if (tab === 'upgrade') {
       title.textContent = t('drawer.upgradeTitle');
-      const items = UPGRADES;
-      const totalLv = items.reduce((acc, it) => acc + (save.upgrades[it.k] || 0), 0);
-      body.innerHTML = `
-        <div class="shop-row" style="margin-bottom:14px;padding:0 2px;">
-          <div style="font-size:12.5px;color:#8b97a8;">${t('upgrade.total', { n: totalLv })}</div>
-          <button class="btn-ghost" id="btn-reset-upg" style="padding:6px 12px;font-size:11.5px;">${t('upgrade.reset')}</button>
-        </div>
-        ${items.map((it) => {
-          const lv = save.upgrades[it.k] || 0;
-          const isMax = lv >= it.max;
-          const cost = it.base + lv * it.step;
-          return `
-            <div class="pick-card">
-              <div class="shop-row">
-                <div>
-                  <h4 class="pick-title">${it.icon} ${L(it)} <span style="color:#a5b4fc;font-weight:400;">${t('upgrade.lv', { lv, max: it.max })}</span></h4>
-                  <p class="pick-desc">${L(it, 'desc')}</p>
-                </div>
-                <button class="btn-cartoon ${isMax ? 'btn-mint' : 'btn-yellow'} upg-btn" data-k="${it.k}" data-cost="${cost}" ${isMax ? 'disabled' : ''}>
-                  ${isMax ? t('upgrade.max') : `🪙 ${cost}`}
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('')}
-      `;
-      $('btn-reset-upg').onclick = () => {
-        let refund = 0;
-        items.forEach((it) => {
-          const lv = save.upgrades[it.k] || 0;
-          for (let i = 0; i < lv; i++) refund += it.base + i * it.step;
-        });
-        if (refund === 0) return alert(t('upgrade.resetNone'));
-        if (!confirm(t('upgrade.resetAsk', { n: refund }))) return;
-        items.forEach((it) => { save.upgrades[it.k] = 0; });
-        save.coins += refund;
-        persist();
-        SFX.playGem();
-        renderLobby();
-        openDrawer('upgrade');
-      };
-      body.querySelectorAll('.upg-btn').forEach((b) => {
-        b.onclick = () => {
-          const k = b.dataset.k;
-          const cost = Number(b.dataset.cost);
-          if (save.coins < cost) return alert(t('upgrade.needCoins'));
-          save.coins -= cost;
-          save.upgrades[k] = (save.upgrades[k] || 0) + 1;
-          persist();
-          SFX.playLevelUp();
-          renderLobby();
-          openDrawer('upgrade');
-        };
-      });
+      renderUpgrade(save, body);
     }
+  }
+
+  // ================= v31: 뽑기 UX · 원탭 정비 · 강화 수량 =================
+  // ---------- 뽑기 (천장 게이지 · 1회/10회/최대 · 연출 스킵 기본 ON) ----------
+  const RARITY_RANK = { COMMON: 0, RARE: 1, EPIC: 2, LEGENDARY: 3 };
+  // 1회 100 · 10회 묶음마다 10% 할인(900) · 최대는 보유 보석 한도(최대 100회)
+  const gachaCostFor = (n) => Math.floor(n / 10) * 900 + (n % 10) * 100;
+  const gachaMaxCount = (save) => Math.max(0, Math.min(100, Math.floor((save.gems || 0) / 100)));
+  function groupGachaResults(results) {
+    const map = new Map();
+    results.forEach((r) => {
+      const e = map.get(r.hero.id) || { hero: r.hero, count: 0, isNew: false };
+      e.count++;
+      if (r.isNew) e.isNew = true;
+      map.set(r.hero.id, e);
+    });
+    return [...map.values()].sort((a, b) => RARITY_RANK[b.hero.rarity] - RARITY_RANK[a.hero.rarity] || b.count - a.count);
+  }
+  function gachaResultCards(items, big) {
+    return items.map((e) => {
+      const burst = e.isNew || e.hero.rarity === 'LEGENDARY' || e.hero.rarity === 'EPIC';
+      return `<div class="gacha-res-item r-${e.hero.rarity}${burst ? ' burst' : ''}${big ? ' big' : ''}">
+        <i class="gr-ring"></i>
+        <img src="${e.hero.img}" alt="" />
+        ${e.isNew ? `<b class="gr-new">${t('gacha.newBadge')}</b>` : ''}
+        ${e.count > 1 ? `<b class="gr-count">${t('gacha.dupX', { n: e.count })}</b>` : ''}
+        <span class="gr-name">${L(e.hero)}</span>
+      </div>`;
+    }).join('');
+  }
+  function renderGachaResult() {
+    if (!gachaLast) return '';
+    const items = groupGachaResults(gachaLast.results);
+    const { newCount, dupCount, coinGain, powerDelta, pullCount } = gachaLast;
+    const s1 = powerDelta > 0
+      ? t('gacha.summary', { n: newCount, d: fmtPowerFull(powerDelta) })
+      : t('gacha.summaryNoDelta', { n: newCount });
+    const s2 = dupCount > 0 ? `<span class="gr-coins">${t('gacha.summaryCoins', { n: dupCount, c: coinGain })}</span>` : '';
+    return `<div class="gacha-result" id="gacha-result-box">
+      <div class="gacha-result-head"><b>🎁 ${t('gacha.resultTitle')} <em>×${pullCount}</em></b></div>
+      <div class="gacha-summary"><span class="gr-newsum">${s1}</span>${s2}</div>
+      <div class="gacha-res-grid">${gachaResultCards(items)}</div>
+    </div>`;
+  }
+  function renderGacha(save, body) {
+    const p = Math.max(0, Math.min(29, Number(save.pity) || 0));
+    const left = 30 - p;
+    const skip = save.gachaSkip !== false;
+    const mc = gachaMaxCount(save);
+    const cMax = mc > 0 ? gachaCostFor(mc) : 0;
+    const gems = save.gems || 0;
+    body.innerHTML = `
+      <div class="gacha-head">
+        <img src="assets/chars/hero_aurora.png" alt="" />
+        <div class="gh-text">
+          <b>${t('gacha.heroLine')}</b>
+          <small>${t('gacha.dup')}</small>
+        </div>
+      </div>
+      <div class="pity-box" id="pity-box">
+        <div class="pity-head"><span>🏆 ${t('gacha.pityTitle')}</span><b id="pity-count">${t('gacha.pityGauge', { p })}</b></div>
+        <div class="pity-bar"><i id="pity-fill" style="width:${Math.round((p / 30) * 100)}%"></i></div>
+        <div class="pity-sub" id="pity-sub">${left <= 1 ? t('gacha.pityReady') : t('gacha.pityLeft', { left })}</div>
+      </div>
+      <div class="gacha-controls">
+        <button class="skip-toggle ${skip ? 'on' : ''}" id="gacha-skip-toggle" type="button">
+          <i class="st-dot"></i><span>${skip ? t('gacha.skipOn') : t('gacha.skipOff')}</span>
+        </button>
+        <span class="gem-now">💎 <b id="gacha-gem-now">${gems.toLocaleString()}</b></span>
+      </div>
+      <div class="gacha-btns">
+        <button class="gacha-pull g1" id="gacha-1" type="button" ${gems < 100 ? 'disabled' : ''}>
+          <b>${t('gacha.one')}</b><small>${t('gacha.perPull', { cost: 100 })}</small>
+        </button>
+        <button class="gacha-pull g10" id="gacha-ten" type="button" ${gems < 900 ? 'disabled' : ''}>
+          <b>${t('gacha.ten')}</b><small>${t('gacha.perPull', { cost: 900 })}</small>
+        </button>
+        <button class="gacha-pull gmax" id="gacha-max" type="button" ${mc < 1 ? 'disabled' : ''}>
+          <b>${t('gacha.maxBtn')}</b><small>${mc > 0 ? `${t('gacha.maxN', { n: mc })} · ${t('gacha.perPull', { cost: cMax })}` : t('gacha.perPull', { cost: 100 })}</small>
+        </button>
+      </div>
+      ${gems < 100 ? `<p class="gacha-warn">${t('gacha.needShort', { cost: 100 })}</p>` : ''}
+      ${renderGachaResult()}
+      <p class="gacha-rate">${t('gacha.rateShort')}</p>
+    `;
+    const st = $('gacha-skip-toggle');
+    if (st) st.onclick = () => {
+      save.gachaSkip = !(save.gachaSkip !== false);
+      persist();
+      SFX.playPop();
+      renderGacha(save, body);
+    };
+    const b1 = $('gacha-1');
+    if (b1) b1.onclick = () => runGacha(1, 100, body);
+    const b10 = $('gacha-ten');
+    if (b10) b10.onclick = () => runGacha(10, 900, body);
+    const bm = $('gacha-max');
+    if (bm) bm.onclick = () => {
+      const n = gachaMaxCount(save);
+      if (n < 1) return alert(t('gacha.need', { cost: 100 }));
+      runGacha(n, gachaCostFor(n), body);
+    };
+  }
+
+  // ---------- 영웅 드로어 (추천 장착 · 일괄 합성 · +1/+10/최대 강화) ----------
+  function mergePlanFor(save, includeHigh) {
+    const plan = [];
+    HEROES.forEach((h) => {
+      if (!(save.unlocked || []).includes(h.id)) return;
+      const high = h.rarity === 'EPIC' || h.rarity === 'LEGENDARY';
+      if (high && !includeHigh) return;
+      const d = Number((save.dupes || {})[h.id]) || 0;
+      const gain = Math.floor(d / 2);
+      if (gain < 1) return;
+      const lv = save.heroLevels[h.id] || 1;
+      plan.push({ hero: h, dupes: d, gain, from: lv, to: lv + gain });
+    });
+    return plan;
+  }
+  function qtySegHtml(id, cur, small) {
+    return `<div class="qty-seg${small ? ' sm' : ''}" id="${id}">
+      ${[['1', '+1'], ['10', '+10'], ['max', t('gacha.maxBtn')]].map(([q, lab]) =>
+        `<button class="qty-btn ${cur === q ? 'on' : ''}" data-q="${q}" type="button">${lab}</button>`).join('')}
+    </div>`;
+  }
+  function renderHeroes(save, body) {
+    const selH = HEROES.find((h) => h.id === save.selectedHero) || HEROES[0];
+    const selLv = save.heroLevels[selH.id] || 1;
+    const afford = heroUpgAffordable(selLv, save.coins);
+    const want = pickQty(heroQty, 99, afford);
+    const hCost = want > 0 ? heroUpgCost(selLv, want) : selLv * 100;
+    const actBar = `<div class="hero-act-bar">
+        <button class="btn-cartoon btn-mint act-auto" id="btn-auto-equip" type="button">${t('hero.autoEquip')}</button>
+        <button class="btn-cartoon btn-yellow act-merge" id="btn-batch-merge" type="button">${t('hero.merge')}</button>
+      </div>`;
+    const upgRow = `<div class="hero-upg-row v31">
+        <div class="hur-top">
+          <span class="hur-name">🦸 ${L(selH)} <b>Lv.${selLv}</b></span>
+          ${qtySegHtml('hero-qty', heroQty, true)}
+        </div>
+        <button class="btn-cartoon btn-yellow hur-buy" id="btn-hero-upg" type="button">
+          ${want > 0
+            ? `${t('hero.mergeGain', { a: selLv, b: selLv + want })} · 🪙 ${hCost.toLocaleString()}`
+            : `${t('lobby.upgrade', { lv: selLv, cost: hCost })}`}
+        </button>
+      </div>`;
+    body.innerHTML = actBar + upgRow + `<div class="hero-grid">` +
+      HEROES.map((h, idx) => {
+        const unlocked = save.unlocked.includes(h.id);
+        const selected = save.selectedHero === h.id;
+        const lv = save.heroLevels[h.id] || 1;
+        const dup = Number((save.dupes || {})[h.id]) || 0;
+        return `
+          <div class="card-box hero-card${selected ? ' sel' : ''}">
+            ${dup > 0 ? `<div class="hero-dupe">${t('gacha.dupX', { n: dup })}</div>` : ''}
+            <div class="rarity-tag rarity-${h.rarity}" style="display:inline-block;margin-bottom:4px;">${h.rarity}</div>
+            <canvas class="hero-card-cv${unlocked ? '' : ' locked'}" width="256" height="256" data-idx="${idx}"></canvas>
+            <div style="font-size:13px;font-weight:700;margin:4px 0 2px;">${L(h)}</div>
+            <div style="font-size:11px;color:#64748b;margin-bottom:2px;">${WEAPONS[h.startWeapon].icon} ${L(WEAPONS[h.startWeapon])}</div>
+            <div class="hero-perk-line">${t(`perk.${h.id}`)}</div>
+            ${unlocked
+              ? `<button class="btn-cartoon ${selected ? 'btn-mint' : 'btn-blue'} hero-pick-btn" data-idx="${idx}" type="button" style="width:100%;padding:6px 8px;font-size:12px;">${selected ? t('hero.selected', { lv }) : t('hero.pick', { lv })}</button>`
+              : `<button class="btn-cartoon btn-yellow hero-gacha-btn" type="button" style="width:100%;padding:6px 8px;font-size:12px;">${t('hero.gacha')}</button>`
+            }
+          </div>
+        `;
+      }).join('') + `</div>`;
+    body.querySelectorAll('.hero-card-cv').forEach((cv) => {
+      const h = HEROES[Number(cv.dataset.idx)];
+      if (HeroArt && cv.getContext) HeroArt.renderHero(cv.getContext('2d'), h, { expr: 'happy', t: Number(cv.dataset.idx) * 0.7 });
+    });
+    const hq = $('hero-qty');
+    if (hq) hq.querySelectorAll('.qty-btn').forEach((b) => {
+      b.onclick = () => { heroQty = b.dataset.q; SFX.playPop(); renderHeroes(save, body); };
+    });
+    const heroUpgBtn = $('btn-hero-upg');
+    if (heroUpgBtn) heroUpgBtn.onclick = () => {
+      const lv = save.heroLevels[selH.id] || 1;
+      const affordNow = heroUpgAffordable(lv, save.coins);
+      const n = pickQty(heroQty, 99, affordNow);
+      if (n < 1) { upgradeSelectedHero(0); return; }
+      upgradeSelectedHero(n);
+      renderHeroes(save, body);
+    };
+    const autoBtn = $('btn-auto-equip');
+    if (autoBtn) autoBtn.onclick = () => {
+      const prev = powerOf(save);
+      const best = bestHeroFor(save);
+      const changed = best.id !== save.selectedHero;
+      save.autoEquipUsed = true;
+      save.selectedHero = best.id;
+      previewIdx = HEROES.findIndex((h) => h.id === best.id);
+      persist();
+      if (changed) SFX.playLevelUp(); else SFX.playPop();
+      showToast(t(changed ? 'hero.autoEquipDone' : 'hero.autoEquipAlready'));
+      refreshPower(prev);
+      renderLobby();
+      renderHeroes(save, body);
+    };
+    const mergeBtn = $('btn-batch-merge');
+    if (mergeBtn) mergeBtn.onclick = () => { SFX.playPop(); renderMergePreview(save, body); };
+    body.querySelectorAll('.hero-pick-btn').forEach((b) => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.idx);
+        const prev = powerOf(save);
+        previewIdx = idx;
+        save.selectedHero = HEROES[idx].id;
+        persist();
+        SFX.playBoing();
+        refreshPower(prev);
+        renderLobby();
+        $('drawer-modal').classList.add('hidden');
+      };
+    });
+    body.querySelectorAll('.hero-gacha-btn').forEach((b) => {
+      b.onclick = () => openDrawer('gacha');
+    });
+  }
+  function renderMergePreview(save, body) {
+    const plan = mergePlanFor(save, mergeIncludeHigh);
+    const highLocked = HEROES.reduce((a, h) => {
+      if (h.rarity !== 'EPIC' && h.rarity !== 'LEGENDARY') return a;
+      if (!(save.unlocked || []).includes(h.id)) return a;
+      const d = Number((save.dupes || {})[h.id]) || 0;
+      return a + Math.floor(d / 2);
+    }, 0);
+    const totalGain = plan.reduce((a, p) => a + p.gain, 0);
+    const lockNote = mergeIncludeHigh
+      ? t('hero.mergeHigh')
+      : `${t('hero.mergeHighLocked')}${highLocked > 0 ? ` · +${highLocked} Lv` : ''}`;
+    body.innerHTML = `
+      <div class="merge-box" id="merge-box">
+        <h3 class="merge-title">${t('hero.mergeTitle')}</h3>
+        <p class="merge-desc">${t('hero.mergeDesc')}</p>
+        ${plan.length ? `<div class="merge-list">${plan.map((p) => `<div class="merge-row">
+            <span class="mr-ico">${p.hero.rarity === 'LEGENDARY' ? '👑' : p.hero.rarity === 'EPIC' ? '💜' : p.hero.rarity === 'RARE' ? '💙' : '🤍'}</span>
+            <div class="mr-info"><b>${L(p.hero)}</b><small>${t('hero.mergeDupes', { n: p.dupes })} · ${t('hero.mergeGain', { a: p.from, b: p.to })}</small></div>
+            <b class="mr-gain">+${p.gain} Lv</b>
+          </div>`).join('')}</div>` : `<div class="merge-none">${t('hero.mergeNone')}</div>`}
+        <button class="merge-high-toggle ${mergeIncludeHigh ? 'on' : ''}" id="merge-high-toggle" type="button">
+          <i class="st-dot"></i><span>${t('hero.mergeHigh')}</span>
+        </button>
+        <small class="merge-lock-note">${lockNote}</small>
+        <div class="merge-actions">
+          <button class="btn-cartoon btn-pink" id="btn-merge-confirm" type="button" ${totalGain < 1 ? 'disabled' : ''}>${totalGain > 0 ? t('hero.mergeConfirm', { lv: totalGain }) : t('hero.mergeNone')}</button>
+          <button class="btn-ghost" id="btn-merge-cancel" type="button">${t('hero.mergeCancel')}</button>
+        </div>
+      </div>`;
+    $('merge-high-toggle').onclick = () => { mergeIncludeHigh = !mergeIncludeHigh; SFX.playPop(); renderMergePreview(save, body); };
+    $('btn-merge-cancel').onclick = () => { SFX.playPop(); renderHeroes(save, body); };
+    const cf = $('btn-merge-confirm');
+    if (cf) cf.onclick = () => {
+      const planNow = mergePlanFor(save, mergeIncludeHigh);
+      const gainNow = planNow.reduce((a, p) => a + p.gain, 0);
+      if (gainNow < 1) return;
+      const prev = powerOf(save);
+      planNow.forEach((p) => {
+        save.heroLevels[p.hero.id] = p.to;
+        save.dupes[p.hero.id] = Math.max(0, (save.dupes[p.hero.id] || 0) - p.gain * 2);
+      });
+      persist();
+      SFX.playEvolve();
+      showToast(t('hero.mergeDone', { lv: gainNow }));
+      refreshPower(prev);
+      renderLobby();
+      renderHeroes(save, body);
+    };
+  }
+
+  // ---------- 연구소 강화 (+1 / +10 / 최대) ----------
+  const upgCost = (it, lv, n) => {
+    let c = 0;
+    for (let i = 0; i < n; i++) c += it.base + (lv + i) * it.step;
+    return c;
+  };
+  const upgAffordable = (it, lv, coins) => {
+    let n = 0, c = 0;
+    while (lv + n < it.max) {
+      const sc = it.base + (lv + n) * it.step;
+      if (c + sc > coins) break;
+      c += sc;
+      n++;
+    }
+    return n;
+  };
+  function renderUpgrade(save, body) {
+    const items = UPGRADES;
+    const totalLv = items.reduce((acc, it) => acc + (save.upgrades[it.k] || 0), 0);
+    body.innerHTML = `
+      <div class="shop-row" style="margin-bottom:10px;padding:0 2px;">
+        <div style="font-size:12.5px;color:#8b97a8;">${t('upgrade.total', { n: totalLv })}</div>
+        <button class="btn-ghost" id="btn-reset-upg" type="button" style="padding:6px 12px;font-size:11.5px;">${t('upgrade.reset')}</button>
+      </div>
+      <div class="qty-row">
+        <span class="qty-label">${t('upg.qtyLabel')}</span>
+        ${qtySegHtml('upg-qty', upgQty, false)}
+      </div>
+      ${items.map((it) => {
+        const lv = save.upgrades[it.k] || 0;
+        const isMax = lv >= it.max;
+        const room = it.max - lv;
+        const afford = upgAffordable(it, lv, save.coins);
+        const want = isMax ? 0 : pickQty(upgQty, room, Math.max(1, afford));
+        const cost = want > 0 ? upgCost(it, lv, want) : (it.base + lv * it.step);
+        return `
+          <div class="pick-card">
+            <div class="shop-row">
+              <div>
+                <h4 class="pick-title">${it.icon} ${L(it)} <span style="color:#a5b4fc;font-weight:400;">${t('upgrade.lv', { lv, max: it.max })}</span></h4>
+                <p class="pick-desc">${L(it, 'desc')}</p>
+              </div>
+              <button class="btn-cartoon ${isMax ? 'btn-mint' : 'btn-yellow'} upg-btn" data-k="${it.k}" type="button" ${isMax ? 'disabled' : ''}>
+                ${isMax ? t('upgrade.max') : `<span class="ub-gain">+${want} Lv</span><span class="ub-cost">🪙 ${cost.toLocaleString()}</span>`}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+    $('btn-reset-upg').onclick = () => {
+      let refund = 0;
+      items.forEach((it) => {
+        const lv = save.upgrades[it.k] || 0;
+        for (let i = 0; i < lv; i++) refund += it.base + i * it.step;
+      });
+      if (refund === 0) return alert(t('upgrade.resetNone'));
+      if (!confirm(t('upgrade.resetAsk', { n: refund }))) return;
+      const prev = powerOf(save);
+      items.forEach((it) => { save.upgrades[it.k] = 0; });
+      save.coins += refund;
+      persist();
+      SFX.playGem();
+      refreshPower(prev);
+      renderLobby();
+      renderUpgrade(save, body);
+    };
+    const uq = $('upg-qty');
+    if (uq) uq.querySelectorAll('.qty-btn').forEach((b) => {
+      b.onclick = () => { upgQty = b.dataset.q; SFX.playPop(); renderUpgrade(save, body); };
+    });
+    body.querySelectorAll('.upg-btn').forEach((b) => {
+      b.onclick = () => {
+        const it = items.find((x) => x.k === b.dataset.k);
+        if (!it) return;
+        const lv = save.upgrades[it.k] || 0;
+        const room = it.max - lv;
+        const afford = upgAffordable(it, lv, save.coins);
+        const n = pickQty(upgQty, room, afford);
+        if (n < 1) return alert(t('upgrade.needCoins'));
+        const cost = upgCost(it, lv, n);
+        const prev = powerOf(save);
+        save.coins -= cost;
+        save.upgrades[it.k] = lv + n;
+        persist();
+        SFX.playLevelUp();
+        refreshPower(prev);
+        renderLobby();
+        renderUpgrade(save, body);
+      };
+    });
   }
   // ---------- v18: 통합 드로어 (상점 · 기록 · 메뉴) ----------
   function segBar(items, active) {
@@ -790,9 +1238,13 @@
         { icon: '🏞️', name: t('cosmetic.theme'), desc: t('cosmetic.themeDesc') },
         { icon: '📌', name: t('cosmetic.preset'), desc: t('cosmetic.presetDesc') },
       ];
+      const claimables = tiers.map((tier, idx) => ({ tier, idx })).filter(({ tier, idx }) => save.bestPaint >= tier.req && !save.passClaims.includes(idx));
       body.innerHTML = seg + `
         <div class="shop-notice"><b>${t('shop.notice')}</b><span>${t('shop.noticeSub')}</span></div>
-        <h4 class="pick-title" style="margin:8px 2px 4px;">${t('shop.passTitle')}</h4>
+        <div class="claim-all-row">
+          <h4 class="pick-title" style="margin:8px 2px 4px;">${t('shop.passTitle')}</h4>
+          ${claimables.length ? `<button class="btn-cartoon btn-mint claim-all-btn" id="btn-pass-claim-all" type="button">${t('pass.claimAll', { n: claimables.length })}</button>` : ''}
+        </div>
         <p class="modal-sub">${t('pass.sub', { p: save.bestPaint })}</p>
         ${tiers.map((tier, idx) => {
           const ok = save.bestPaint >= tier.req;
@@ -844,6 +1296,21 @@
           renderShop(save, body);
         };
       });
+      const passAll = $('btn-pass-claim-all');
+      if (passAll) passAll.onclick = () => {
+        const pending = tiers.map((tier, idx) => ({ tier, idx })).filter(({ tier, idx }) => save.bestPaint >= tier.req && !save.passClaims.includes(idx));
+        if (!pending.length) return;
+        pending.forEach(({ tier, idx }) => {
+          save.gems += tier.gems;
+          save.coins += tier.coins;
+          save.passClaims.push(idx);
+        });
+        persist();
+        SFX.playFever();
+        showToast(t('pass.claimAllDone', { n: pending.length }));
+        renderLobby();
+        renderShop(save, body);
+      };
       if (!save.noAdsBoost) {
         $('buy-noads-boost').onclick = async () => {
           if (!(await tryPurchase('no_ads_boost'))) return;
@@ -1014,7 +1481,10 @@
     }
 
     if (recordTab === 'quest') {
-      body.innerHTML = seg + QUESTS.map((q) => {
+      const claimables = QUESTS.filter((q) => !save.questClaims.includes(q.id) && getQuestStat(save, q.stat) >= q.target);
+      body.innerHTML = seg + (claimables.length
+        ? `<button class="btn-cartoon btn-mint claim-all-btn" id="btn-quest-claim-all" type="button">${t('quest.claimAll', { n: claimables.length })}</button>`
+        : '') + QUESTS.map((q) => {
         const cur = Math.min(q.target, getQuestStat(save, q.stat));
         const ok = cur >= q.target;
         const claimed = save.questClaims.includes(q.id);
@@ -1029,6 +1499,21 @@
           </div>
         </div>`;
       }).join('');
+      const qAll = $('btn-quest-claim-all');
+      if (qAll) qAll.onclick = () => {
+        const pending = QUESTS.filter((q) => !save.questClaims.includes(q.id) && getQuestStat(save, q.stat) >= q.target);
+        if (!pending.length) return;
+        pending.forEach((q) => {
+          save.gems += q.rewardGems;
+          save.coins += q.rewardCoins;
+          save.questClaims.push(q.id);
+        });
+        persist();
+        SFX.playFever();
+        showToast(t('quest.claimAllDone', { n: pending.length }));
+        renderLobby();
+        renderRecords(save, body);
+      };
       body.querySelectorAll('.q-claim').forEach((b) => {
         b.onclick = () => {
           const q = QUESTS.find((x) => x.id === b.dataset.id);
@@ -1304,17 +1789,20 @@
     `;
   }
 
-  function runGacha(count, cost) {
+  // v31: 뽑기 실행 — 연출 스킵(기본 ON)이면 결과를 드로어 안에 즉시 요약, OFF면 카드 연출 오버레이
+  function runGacha(count, cost, body) {
     const save = getSave();
     if (save.gems < cost) {
       alert(t('gacha.need', { cost }));
       return;
     }
+    const prevPower = powerOf(save);
     save.gems -= cost;
     const legendPool = HEROES.filter((h) => h.rarity === 'LEGENDARY');
     const epicPool = HEROES.filter((h) => h.rarity === 'EPIC');
     const rarePool = HEROES.filter((h) => h.rarity === 'RARE');
     const results = [];
+    let coinGain = 0;
     for (let i = 0; i < count; i++) {
       save.pity += 1;
       let picked = null;
@@ -1335,34 +1823,47 @@
         previewIdx = HEROES.findIndex((x) => x.id === picked.id);
       } else {
         save.coins += 100;
+        coinGain += 100;
+        if (!save.dupes || typeof save.dupes !== 'object') save.dupes = {};
+        save.dupes[picked.id] = (save.dupes[picked.id] || 0) + 1;
       }
       results.push({ hero: picked, isNew });
     }
+    save.totalPulls = (save.totalPulls || 0) + count;
     persist();
+    const newPower = powerOf(save);
+    const newCount = results.filter((r) => r.isNew).length;
+    gachaLast = {
+      results, newCount, dupCount: count - newCount, coinGain,
+      powerDelta: newPower - prevPower, pullCount: count, at: Date.now(),
+    };
     SFX.playFever();
     renderLobby();
-    $('drawer-modal').classList.add('hidden');
-
+    refreshPower(prevPower);
+    const skip = save.gachaSkip !== false;
+    const targetBody = body || $('drawer-body');
+    if (skip) {
+      // 즉시 요약 — 드로어 안에서 바로 천장 게이지·결과 갱신 (연타 가능)
+      renderGacha(save, targetBody);
+      return;
+    }
+    // 연출 OFF: 카드 그리드 오버레이 (집계 카드 + NEW/등급 버스트 링)
+    if (targetBody) renderGacha(save, targetBody);
+    const items = groupGachaResults(results);
     const fx = $('gacha-fx');
     const stage = $('gacha-stage');
     fx.classList.remove('hidden');
     stage.innerHTML = `
-      <h2 style="font-size:26px;margin:0;">${t('gacha.opened')}</h2>
-      <div class="gacha-grid">
-        ${results.map((r) => `
-          <div class="gacha-item">
-            <img src="${r.hero.img}" />
-            <div style="font-size:13px;">${L(r.hero)}</div>
-            <div style="font-size:11px;color:${r.isNew ? '#ff2a78' : '#64748b'};">
-              ${r.isNew ? t('gacha.newHero') : t('gacha.dupShort')}
-            </div>
-          </div>
-        `).join('')}
-      </div>
-      <button class="btn-cartoon btn-yellow" id="close-gacha-fx" style="width:100%;">${t('gacha.confirm')}</button>
+      <h2 style="font-size:24px;margin:0;">${t('gacha.opened')}</h2>
+      <div class="gacha-grid big-grid" style="grid-template-columns:repeat(${Math.min(3, Math.max(1, items.length))}, 1fr)">${gachaResultCards(items, true)}</div>
+      <button class="btn-cartoon btn-yellow" id="close-gacha-fx" type="button" style="width:100%;">${t('gacha.confirm')}</button>
     `;
-    $('close-gacha-fx').onclick = () => fx.classList.add('hidden');
+    $('close-gacha-fx').onclick = () => {
+      fx.classList.add('hidden');
+      if (!$('drawer-modal').classList.contains('hidden') && currentDrawerTab === 'gacha') openDrawer('gacha');
+    };
   }
+
   document.querySelectorAll('[data-tab]').forEach((b) => {
     b.onclick = () => {
       SFX.playPop();
@@ -1407,6 +1908,7 @@
 
       this.save = getSave();
       this.stage = getStage(this.save.selectedStage);
+      this.powerAtStart = powerOf(this.save); // v31: 결과 화면 전투력 델타 기준
       this.hero = getHero(this.save.selectedHero);
       // v22: 모찌 캐릭터·적 몬스터·필드 아이템을 canvas 아트로 생성
       this.makeAvatarTextures();
@@ -5997,7 +6499,13 @@
       const clearLine = (!this.endless && !this.stageCleared)
         ? `<div class="go-note">${t('stage.clearHint', { t: fmtTime(this.stage.clearTime || 120) })}</div>`
         : '';
+      const powerNow = powerOf(save); // v31: 결과 화면 전투력 카운트업 + 직전 대비 델타
       $('go-summary').innerHTML = `
+        <div class="go-power" id="go-power">
+          <span class="gp-label">${t('power.resTitle')}</span>
+          <b class="gp-val" id="go-power-val">0</b>
+          <span class="gp-delta" id="go-power-delta"></span>
+        </div>
         <div class="go-stat"><span>${t('go.sTime')}</span><b>${fmtTime(this.elapsed)}</b></div>
         <div class="go-stat"><span>${t('go.sPaint')}</span><b>${paintPct}%</b></div>
         <div class="go-stat"><span>${t('go.sKills')}</span><b>${this.kills}</b></div>
@@ -6048,8 +6556,47 @@
       }
       $('gameover-modal').classList.remove('hidden');
       this.playCoinReveal(earnedCoins);
+      this.playPowerReveal(powerNow, this.powerAtStart || 0);
       this.renderQuickUpgrade();
       dashUI(null);
+    }
+
+    // v31: 결과 화면 🎨 전투력 0 → 최종값 0.8초 카운트업 + 직전 대비 ▲% 배지
+    playPowerReveal(finalP, beforeP) {
+      const el = $('go-power-val');
+      const dEl = $('go-power-delta');
+      const box = $('go-power');
+      if (!el) return;
+      this.goPowerFinal = finalP;
+      this.setResultPowerBadge(finalP, beforeP);
+      const t0 = performance.now();
+      const dur = 800;
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / dur);
+        const eased = 1 - Math.pow(1 - k, 2);
+        el.textContent = fmtPower(Math.max(0, Math.round(finalP * eased)));
+        if (k < 1) requestAnimationFrame(step);
+        else el.textContent = fmtPower(finalP);
+      };
+      requestAnimationFrame(step);
+      if (box) box.title = t('power.title', { n: fmtPowerFull(finalP) });
+      if (dEl) { dEl.classList.remove('pop'); void dEl.offsetWidth; dEl.classList.add('pop'); }
+    }
+    // 결과 화면 전투력 배지 갱신 (원클릭 강화 직후에도 호출)
+    setResultPowerBadge(nowP, beforeP) {
+      const dEl = $('go-power-delta');
+      const box = $('go-power');
+      if (box) box.title = t('power.title', { n: fmtPowerFull(nowP) });
+      if (!dEl) return;
+      const delta = nowP - beforeP;
+      if (delta > 0) {
+        const pct = beforeP > 0 ? Math.round((delta / beforeP) * 100) : 0;
+        dEl.textContent = t('power.resDelta', { p: pct });
+        dEl.classList.add('up');
+      } else {
+        dEl.textContent = t('power.resSame');
+        dEl.classList.remove('up');
+      }
     }
 
     // v28: 결과 화면 코인 수령 연출 (카운트업 + 코인 팝) & 「다음 강화까지 N코인」
@@ -6110,11 +6657,19 @@
         b.onclick = () => {
           const cost = Number(b.dataset.cost);
           if (!cost || save.coins < cost) return;
+          const prevP = powerOf(save);
           save.coins -= cost;
           save.upgrades[b.dataset.k] = (save.upgrades[b.dataset.k] || 0) + 1;
           persist();
           SFX.playLevelUp();
           showToast(t('goup.bought'));
+          // v31: 결과 화면 전투력 즉시 갱신 + 로비 배지 델타 팝
+          const nowP = powerOf(save);
+          const pv = $('go-power-val');
+          if (pv) pv.textContent = fmtPower(nowP);
+          this.setResultPowerBadge(nowP, this.powerAtStart || 0);
+          this.goPowerFinal = nowP;
+          refreshPower(prevP);
           this.renderQuickUpgrade();
         };
       });
@@ -6186,8 +6741,11 @@
         const sig = chips.map((c) => c.key).join('|');
         if (sig !== this._equipSig) {
           this._equipSig = sig;
-          equipEl.innerHTML = chips.map((c) =>
+          // v31: 좌하단 미니 핍은 최대 6개까지 (상세는 일시정지 장비 창에서)
+          const pips = chips.slice(0, 6);
+          equipEl.innerHTML = pips.map((c) =>
             `<div class="equip-chip ${c.cls}" title="${c.title}">${c.icon}${c.star ? '<i class="ec-star">★</i>' : ''}</div>`).join('');
+          equipEl.title = chips.map((c) => c.title).join(' · ');
         }
       }
 
@@ -6392,6 +6950,16 @@
     scene: () => activeScene,
     game: () => game,
     save: () => getSave(),
+    // v31 QA: 전투력 · 가이드 · 뽑기 결과
+    power: () => powerOf(getSave()),
+    powerOf: (s) => powerOf(s || getSave()),
+    powerBreakdown: (s) => powerBreakdown(s || getSave()),
+    fmtPower: (n) => fmtPower(n),
+    fmtPowerFull: (n) => fmtPowerFull(n),
+    guide: () => ({ idx: guideStepIdx(getSave()), step: getSave().guideStep, skipped: getSave().guideSkipped }),
+    gachaLast: () => gachaLast,
+    gachaCost: (n) => gachaCostFor(n),
+    runGacha: (n) => runGacha(n, gachaCostFor(n), $('drawer-body')),
     arcanaRoom: () => ARCANA.map((a) => ({ id: a.id, unlocked: isArcanaUnlocked(a, getSave()), prog: arcanaProgress(a, getSave()) })),
     pool: () => arcanaPool(getSave()).map((a) => a.id),
     checkArcana: () => checkArcanaUnlocks().map((a) => a.id),
