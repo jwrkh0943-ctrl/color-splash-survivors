@@ -650,6 +650,16 @@ window.SoundFX = (() => {
       [330, 220, 330, 220].forEach((f, i) => tone(f, 0.18, 'sawtooth', 0.11, null, i * 0.16));
       noiseHit(0.5, 0.05, 400, 120, 0.6);
     },
+    // v30: 보스 격파 — 슬로모 충격과 어우러지는 묵직한 서브 붐 + 쨍한 팡파르 (게임 쪽 0.35초 슬로모와 동기)
+    playBossKill: () => {
+      if (!gate('bosskill', 260)) return;
+      duckMusic(560);
+      noiseHit(0.3, 0.16, 1400, 120, 0.7);
+      tone(98, 0.44, 'sine', 0.22, 34);
+      tone(58, 0.58, 'sine', 0.18, 28, 0.02);
+      noiseHit(0.2, 0.07, 6800, 4200, 1.6, 0.1);
+      [523, 784, 1046, 1318, 1568].forEach((f, i) => bell(f, 0.4, 0.1, 0.12 + i * 0.06));
+    },
     playFever: () => {
       if (!gate('fever', 150)) return;
       duckMusic(240);

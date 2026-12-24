@@ -6,7 +6,7 @@ window.I18N = (() => {
 
   const DICT = {
     ko: {
-      'intro.badge': 'GRAND EDITION v29.0',
+      'intro.badge': 'GRAND EDITION v30.0',
       'intro.sub': '💥 필드 오브젝트 · 🎰 잭팟 상자 · 💨 회피 대시!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 화면을 터치하면 메인 BGM과 함께 시작됩니다!',
@@ -74,7 +74,7 @@ window.I18N = (() => {
       'menu.help': '플레이 안내',
       'menu.helpOpen': '보기',
       'menu.helpBody': '이동: 화면을 드래그 · 무기는 자동 발사<br/>대시: Space / Shift · 모바일 우하단 💨 버튼 (짧은 무적 회피)<br/>레벨업: 웃긴 무기·패시브 3개 중 1개 선택<br/>진화: 무기 Lv.5 + 짝꿍 패시브를 보유하면 초월 진화!<br/>필드: 물감 항아리·선물 상자를 부수면 간식·자석·폭탄·코인이 나와요<br/>목표: 먹물을 피해 최대한 오래 살아남고 바닥을 칠하세요',
-      'menu.version': '컬러 스플래시 서바이버 · v29.0 TURBO EDITION',
+      'menu.version': '컬러 스플래시 서바이버 · v30.0 IMPACT EDITION',
       'menu.backup': '데이터 백업',
       'menu.backupHint': '내보내기 / 불러오기',
       'backup.desc': '아래 코드를 복사해 두면 기기를 바꾸거나 저장이 지워져도 그대로 복원할 수 있어요.',
@@ -348,6 +348,7 @@ window.I18N = (() => {
       'bt.eliteWarning': '⚠️ 엘리트 먹물 접근!',
       'bt.eliteName': '👑 엘리트 먹물',
       'bt.bossAppear': '⚠️ 거대 왕관 먹물 대왕!',
+      'bt.miniBossAppear': '👑 미니 보스 등장!',
       'bt.feuer': '🌈 RAINBOW FEVER!!',
       'bt.revive': '✨ 부활의 붓 발동!',
       'bt.bossKill': '💎 +{g} & 🎁 보물상자!!',
@@ -396,6 +397,7 @@ window.I18N = (() => {
       'stage.gimmickTag': '🌍 이번 맵: {name}',
       'stage.bounce': '통통!',
       'stage.warp': '워프!',
+      'stage.durBadge': '{m}분',
       'stage.clearInfo': '{t} 생존 시 클리어',
       'stage.clearBanner': 'STAGE CLEAR!',
       'stage.clearSub': '∞ 무한 모드 해금! 스테이지 선택에서 켜 보세요',
@@ -410,7 +412,7 @@ window.I18N = (() => {
       'endless.desc': '끝없이 강해지는 먹물. 얼마나 버틸 수 있나요? 기록은 티어로 남아요.',
       'endless.on': '무한 ON',
       'endless.off': '무한 OFF',
-      'endless.locked': '스테이지에서 2:00 생존하면 해금됩니다',
+      'endless.locked': '스테이지 목표 시간(3~5분)을 버티면 해금됩니다',
       'endless.chipOn': '∞ 무한 모드 ON',
       'endless.chipOff': '∞ 무한 모드',
 
@@ -489,7 +491,7 @@ window.I18N = (() => {
     },
 
     en: {
-      'intro.badge': 'GRAND EDITION v29.0',
+      'intro.badge': 'GRAND EDITION v30.0',
       'intro.sub': '💥 Field objects · 🎰 Jackpot chests · 💨 Dash!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 Tap the screen to start with the main theme!',
@@ -557,7 +559,7 @@ window.I18N = (() => {
       'menu.help': 'How to play',
       'menu.helpOpen': 'Show',
       'menu.helpBody': 'Move: drag the screen · Weapons fire automatically<br/>Dash: Space / Shift, or the 💨 button bottom-right on mobile (brief invincibility)<br/>Level up: pick 1 of 3 silly weapons or passives<br/>Evolution: hold Weapon Lv.5 + its partner passive<br/>Field: smash paint jars and gift boxes for snacks, magnets, bombs and coins<br/>Goal: dodge the ink, survive longer and paint the floor',
-      'menu.version': 'Color Splash Survivors · v29.0 TURBO EDITION',
+      'menu.version': 'Color Splash Survivors · v30.0 IMPACT EDITION',
       'menu.backup': 'Data backup',
       'menu.backupHint': 'Export / Restore',
       'backup.desc': 'Copy the code below to restore your save after changing devices or clearing storage.',
@@ -830,6 +832,7 @@ window.I18N = (() => {
       'bt.eliteWarning': '⚠️ Elite ink incoming!',
       'bt.eliteName': '👑 Elite Ink',
       'bt.bossAppear': '⚠️ Giant Crowned Ink King!',
+      'bt.miniBossAppear': '👑 Mini boss incoming!',
       'bt.feuer': '🌈 RAINBOW FEVER!!',
       'bt.revive': '✨ Revive Brush activated!',
       'bt.bossKill': '💎 +{g} & 🎁 Treasure chest!!',
@@ -878,6 +881,7 @@ window.I18N = (() => {
       'stage.gimmickTag': '🌍 This map: {name}',
       'stage.bounce': 'Boing!',
       'stage.warp': 'Warp!',
+      'stage.durBadge': '{m}m',
       'stage.clearInfo': 'Clear at {t}',
       'stage.clearBanner': 'STAGE CLEAR!',
       'stage.clearSub': 'Endless mode unlocked! Turn it on in stage select',
@@ -892,7 +896,7 @@ window.I18N = (() => {
       'endless.desc': 'The ink keeps getting stronger. How long can you last? Your rank is your record.',
       'endless.on': 'Endless ON',
       'endless.off': 'Endless OFF',
-      'endless.locked': 'Survive 2:00 in a stage to unlock',
+      'endless.locked': 'Survive a stage goal (3-5 min) to unlock',
       'endless.chipOn': '∞ Endless ON',
       'endless.chipOff': '∞ Endless',
 

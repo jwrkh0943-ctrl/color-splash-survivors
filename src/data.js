@@ -341,7 +341,7 @@ window.GameData = (() => {
     { id: 'mob_ink', name: '꼬마 먹물 슬라임', name_en: 'Tiny Ink Slime', img: 'assets/mobs/mob_ink.png', desc: '통통 튀며 다가오는 기본 먹물 요정!', desc_en: 'The basic bouncy ink fairy that hops toward you!' },
     { id: 'mob_dust', name: '먼지 뭉치', name_en: 'Dust Puff', img: 'assets/mobs/mob_dust.png', desc: '빠른 속도로 몰려오는 장난꾸러기 먼지!', desc_en: 'A mischievous dust puff that swarms in fast!' },
     { id: 'mob_octo', name: '먹물 문어', name_en: 'Ink Octopus', img: 'assets/mobs/mob_octo.png', desc: '색칠된 바닥을 지우려는 개구쟁이 문어!', desc_en: 'A playful octopus that tries to erase your painted floor!' },
-    { id: 'mob_boss', name: '왕관 먹물 대왕', name_en: 'Crowned Ink King', img: 'assets/mobs/mob_boss.png', desc: '45초마다 등장하는 거대 보스! 처치 시 💎 대량 드롭!', desc_en: 'A huge boss every 45 seconds! Drops lots of 💎!' },
+    { id: 'mob_boss', name: '왕관 먹물 대왕', name_en: 'Crowned Ink King', img: 'assets/mobs/mob_boss.png', desc: '스테이지마다 두 번 나타나는 거대 보스! 처치 시 💎 대량 드롭!', desc_en: 'A giant boss that appears twice each stage! Drops lots of 💎!' },
   ];
 
   const STAGES = [
@@ -368,7 +368,7 @@ window.GameData = (() => {
       gimmickName_en: 'Breezy Trail',
       gimmickDesc: '가끔 초원 바람이 불어요. 바람을 등지고 달리면 물감이 크게 퍼져요!',
       gimmickDesc_en: 'Now and then a meadow gust blows. Run with it and your paint spreads wide!',
-      clearTime: 120,
+      clearTime: 180,
     },
     {
       id: 'beach',
@@ -393,7 +393,7 @@ window.GameData = (() => {
       gimmickName_en: 'Rolling Waves',
       gimmickDesc: '파도가 훕 밀려오면 휩쓸려요. 거품을 터뜨리면 물감이 팡!',
       gimmickDesc_en: 'Waves surge across the sand. Pop the foam and paint bursts out!',
-      clearTime: 120,
+      clearTime: 180,
     },
     {
       id: 'candy',
@@ -418,7 +418,7 @@ window.GameData = (() => {
       gimmickName_en: 'Jelly Trampoline',
       gimmickDesc: '젤리 발판을 밟으면 통통 튀어오르며 주변이 색칠돼요!',
       gimmickDesc_en: 'Step on a jelly pad to bounce high and paint around you!',
-      clearTime: 120,
+      clearTime: 240,
     },
     {
       id: 'cosmos',
@@ -443,7 +443,7 @@ window.GameData = (() => {
       gimmickName_en: 'Warp Gate',
       gimmickDesc: '보랏빛 게이트에 들어가면 반대편 게이트로 순간이동해요!',
       gimmickDesc_en: 'Step into a violet gate and warp to its twin across the map!',
-      clearTime: 120,
+      clearTime: 240,
     },
     {
       id: 'snow',
@@ -468,7 +468,7 @@ window.GameData = (() => {
       gimmickName_en: 'Slippery Ice',
       gimmickDesc: '빙판 위에서는 빨라지지만 방향 전환이 미끄덩 미끄러져요!',
       gimmickDesc_en: 'On ice you go faster, but turning slides out of control!',
-      clearTime: 120,
+      clearTime: 300,
     },
     {
       id: 'castle',
@@ -493,7 +493,7 @@ window.GameData = (() => {
       gimmickName_en: 'Magic Rune Ring',
       gimmickDesc: '룬 원 안에 서 있으면 공격력과 색칠이 강해져요!',
       gimmickDesc_en: 'Stand inside a rune ring to boost attack and paint!',
-      clearTime: 120,
+      clearTime: 300,
     },
   ];
 

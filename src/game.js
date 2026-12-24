@@ -17,10 +17,15 @@
   const PAINT_FADE = 2.3;  // 마지막 N초 동안 alpha 1 → 0 으로 자연 소멸
   const PAINT_MAX = 150;   // 동시에 남는 물감 최대 개수 (넘치면 가장 오래된 것부터 회수)
   // v24: 타격 손맛 — 히트스톱·카메라 셰이크·화이트 플래시 강도/쿨다운
-  const HITSTOP_CRIT_MS = 30;
-  const HITSTOP_HEAVY_MS = 24;
-  const HITSTOP_BOSS_MS = 40;
-  const HITSTOP_COOLDOWN_MS = 130;
+  // v30: 타격감 강화 — 마이크로 히트스톱(25~45ms)·방향성 카메라 킥·슬로모 펄스·무지개 크리티컬
+  const HITSTOP_CRIT_MS = 34;
+  const HITSTOP_HEAVY_MS = 28;
+  const HITSTOP_BOSS_MS = 42;
+  const HITSTOP_RING_MS = 38;
+  const HITSTOP_CAN_MS = 30;
+  const HITSTOP_COOLDOWN_MS = 120;
+  const SLOWMO_PULSE_MS = 350;
+  const RAINBOW_COLS = ['#ffd400', '#ff7a00', '#ff4d8d', '#a855f7', '#38bdf8', '#10d998'];
   const INVULN_MS = 450; // v21: 피격 후 무적 시간(깜빡임 피드백과 같은 값)
   const BLINK_STEP_MS = 100; // 깜빡임 반주기(450ms 안에 2회 점멸)
   const PAINT_PCT = (n) => Math.min(100, Math.round((n / PAINT_REF) * 100));
@@ -134,7 +139,7 @@
   const PROJ_CAP = 150;         // 발사체 소프트 캡 (넘치면 화면 밖 먼 것부터 정리)
   const FX_RING_MAX = 40;       // 동시에 떠 있는 충격파 링 최대치
   const FX_FLASH_MAX = 28;      // 동시에 떠 있는 피격 플래시 최대치
-  const FLOAT_POOL_N = 32;      // 데미지 숫자 풀 크기
+  const FLOAT_POOL_N = 44;      // 데미지 숫자 풀 크기 (v30: 크리티컬·진화 팝업 여유)
   const RING_R_FRAC = 0.427;    // ring_tex(128px) 안에서 링 반지름 비율
 
   // v29: Phaser Graphics 스타일 API를 Canvas2D로 그대로 그려 주는 어댑터 (정적 바닥 레이어 굽기용)
@@ -640,7 +645,7 @@
           <div class="pick-card ${selected ? 'on' : ''} ${unlocked ? '' : 'locked'}">
             <div class="shop-row">
               <div>
-                <h4 class="pick-title">${st.icon} Stage ${st.num} · ${L(st)}</h4>
+                <h4 class="pick-title">${st.icon} Stage ${st.num} · ${L(st)}<span class="st-dur">⏱ ${t('stage.durBadge', { m: Math.round((st.clearTime || 120) / 60) })}</span></h4>
                 <p class="pick-desc">${L(st, 'desc')}</p>
                 <p class="pick-gimmick">${t('stage.gimmickTag', { name: L(st, 'gimmickName') })}</p>
                 <p class="pick-desc dim">${L(st, 'gimmickDesc')}</p>
@@ -1567,8 +1572,24 @@
       this.feverTimer = 0;
       this.paused = false;
       this.boss = null;
-      this.nextBossAt = this.dailyMods.bossAt || 45;
-      this.nextChestAt = 28;
+      // v30: 스테이지 길이(3~5분)에 맞춘 페이싱 — 보스 일정·단발 이벤트·상자·엘리트 주기·XP 보너스 구간을 비율로 맞춘다
+      const clearTimeSec = this.stage.clearTime || 120;
+      this.clearTimeSec = clearTimeSec;
+      this.bossSchedule = this.dailyMods.bossAt
+        ? [this.dailyMods.bossAt, Math.max(this.dailyMods.bossAt + 35, clearTimeSec - 50)]
+        : [Math.round(clearTimeSec * 0.44), clearTimeSec - 50];
+      this.bossIdx = 0;
+      this.nextBossAt = this.bossSchedule[0];
+      this.chestInterval = Math.max(30, Math.round(clearTimeSec / 6));
+      this.nextChestAt = this.chestInterval;
+      this.siegeAt = Math.round((clearTimeSec * 32) / 180);      // 180→32 · 240→43 · 300→53
+      this.raidAt = Math.round(clearTimeSec / 3);               // 180→60 · 240→80 · 300→100
+      this.chestRushAt = Math.round(clearTimeSec / 2);          // 180→90 · 240→120 · 300→150
+      this.eliteInterval = Math.max(18, clearTimeSec / 9.5);
+      this.xpBonusUntil = clearTimeSec * 0.65;                  // 초반 추가 보석 구간(비율)
+      this.slowMoUntil = 0;
+      this.camKickUntil = 0;
+      if (this.physics && this.physics.world) this.physics.world.timeScale = 1;
 
       // 무기·패시브·진화 보유 현황 (뱀서식 6+6 슬롯)
       this.baseAtkMult = this.atkMult;
@@ -2324,19 +2345,20 @@
     }
 
     // ================= v28: 중후반 난이도 곡선 =================
-    // 0~180초 완만 → 180초(3분)+부터 45초마다 웨이브 단계 상승(최대 8)
     stageLevel() {
-      const e = this.elapsed;
-      if (e < 180) return 0;
-      return Math.min(8, 1 + Math.floor((e - 180) / 45));
+      // v30: 스테이지 길이의 22%마다 웨이브 단계 +1 (3분≈40초·4분≈53초·5분≈66초 간격, 최대 8)
+      const ct = this.clearTimeSec || (this.stage && this.stage.clearTime) || 120;
+      const step = ct * 0.22;
+      if (this.elapsed < step) return 0;
+      return Math.min(8, Math.floor(this.elapsed / step));
     }
     stageHpScale() {
       const st = this.stageLevel();
-      return st ? 1 + 0.13 * Math.pow(st, 1.45) : 1;
+      return st ? 1 + 0.11 * Math.pow(st, 1.35) : 1;
     }
     stageSpdScale() {
       const st = this.stageLevel();
-      return st ? 1 + 0.035 * st : 1;
+      return st ? 1 + 0.032 * st : 1;
     }
 
     // ================= v25: 초반 템포 =================
@@ -2747,10 +2769,12 @@
         }
       }
       this.addFever(6 * (this.feverMult || 1) * (this.feverGainMult || 1) * (this.perk.feverGain || 1));
-      // 3) 콤보 · 연출
+      // 3) 콤보 · 연출 (v30: 고리 닫힘 폭발에 마이크로 히트스톱 + 방향성 카메라 킥)
       this.addCombo(cx, cy);
       SFX.playBoom();
       SFX.playFever();
+      this.tryHitStop(HITSTOP_RING_MS);
+      this.camKick(Math.atan2(cy - this.player.y, cx - this.player.x), 10, 130);
       this.cameras.main.shake(200, 0.009);
       this.cameras.main.flash(160, 255, 240, 180);
       this.fxRing(cx, cy, 30, col, { dur: 420, width: 7, scale: Math.min(6, Math.max(2.2, Math.sqrt(area) / 60)), depth: 15 });
@@ -2899,6 +2923,9 @@
       this.fxRing(z.x, z.y, blastR * 0.2, col, { dur: 300, width: 5, scale: 2.6, depth: 15 });
       this.fxSpark(z.x, z.y, col, 14, { speed: 300, life: 0.42, r: 5 });
       SFX.playBoom();
+      // v30: 물감통 연쇄 폭발에도 짧은 히트스톱(쿨다운 스로틀) + 방향성 킥
+      this.tryHitStop(HITSTOP_CAN_MS);
+      this.camKick(Math.atan2(z.y - this.player.y, z.x - this.player.x), 8, 110);
       this.cameras.main.shake(110, 0.006);
       this.showFloatText(z.x, z.y - 22, t('can.blast'), '#b45309', 18, { pop: true });
       this.enemies.getChildren().slice().forEach((e) => {
@@ -2986,6 +3013,7 @@
         cont.angleOffset = (Math.PI * 2 * i) / cnt;
         cont.rad = 76;
         cont.dmgBase = 14 + rLv * 6;
+        cont.evo = !!this.evolved.roller;
         cont.hitMap = new Map();
         this.rollers.push(cont);
       }
@@ -2997,6 +3025,7 @@
         cont.angleOffset = (Math.PI * 2 * i) / sCnt;
         cont.rad = 104;
         cont.dmgBase = 18 + sLv * 7;
+        cont.evo = !!this.evolved.shield;
         cont.hitMap = new Map();
         this.rollers.push(cont);
       }
@@ -3005,13 +3034,13 @@
     spawnWave() {
       if (this.elapsed >= this.nextChestAt) {
         this.spawnChest(this.player.x + (Math.random() - 0.5) * 260, this.player.y + (Math.random() - 0.5) * 260);
-        this.nextChestAt += 30;
+        this.nextChestAt += this.chestInterval || 30;
       }
-      // v25: 32초 첫 포위 웨이브 (자석 아이템 포함)
-      if (!this.siege1Done && this.elapsed >= 32) this.miniSiege();
-      // v28: 60초 엘리트 강습 · 90초 보물상자 러시 (단발 리듬 포인트)
-      if (!this.raid60Done && this.elapsed >= 60) { this.raid60Done = true; this.eliteRaid(); }
-      if (!this.chest90Done && this.elapsed >= 90) { this.chest90Done = true; this.chestRush(); }
+      // v25/v30: 첫 포위 웨이브 (스테이지 길이 비율로 이동: 32초→43초→53초)
+      if (!this.siege1Done && this.elapsed >= (this.siegeAt || 32)) this.miniSiege();
+      // v28/v30: 엘리트 강습 · 보물상자 러시 (단발 리듬 포인트 — 스테이지 길이의 1/3 · 1/2 지점)
+      if (!this.raid60Done && this.elapsed >= (this.raidAt || 60)) { this.raid60Done = true; this.eliteRaid(); }
+      if (!this.chest90Done && this.elapsed >= (this.chestRushAt || 90)) { this.chest90Done = true; this.chestRush(); }
       // v25: 부술 수 있는 오브젝트 주기 스폰 (최대 6개)
       if (this.elapsed >= (this.nextBreakableAt || 0)) {
         if (this.breakables && this.breakables.countActive() < 6) {
@@ -3022,8 +3051,14 @@
         this.nextBreakableAt = this.elapsed + 6.5;
       }
       if (this.elapsed >= this.nextBossAt && !this.boss && !this.bossPending) {
-        this.warnBoss();
-        this.nextBossAt += this.endless ? 38 : 45;
+        // v30: 스테이지마다 미니보스(44% 지점) → 최종 보스(클리어 50초 전) … 무한 모드에서는 이후 45초마다
+        const sched = this.bossSchedule || [];
+        const idx = this.bossIdx || 0;
+        const tier = (idx === 0 && sched.length > 1) ? 'mini' : 'boss';
+        this.warnBoss(tier);
+        this.bossIdx = idx + 1;
+        if (this.bossIdx < sched.length) this.nextBossAt = sched[this.bossIdx];
+        else this.nextBossAt = this.endless ? this.elapsed + 45 : 1e9;
       }
       const st = this.stageLevel();
       if (st > (this._waveStage || 0)) {
@@ -3034,16 +3069,18 @@
       }
       if (this.elapsed >= this.nextEliteAt && !this.bossPending) {
         this.spawnElite();
-        this.nextEliteAt += st >= 1 ? 19 : 24;
+        this.nextEliteAt += Math.max(15, (this.eliteInterval || 22) * (st >= 1 ? 0.8 : 1));
       }
-      // v25: 초반 40초 고속 템포 — 더 자주, 더 가까이에서 몰려온다
-      const early = this.elapsed < 20 ? 0 : this.elapsed < 120 ? 1 : 0;
-      const rush = this.elapsed < 40 ? 1 : 0;
+      // v30: 스테이지 진행 비율(prog) 기준 밀도 곡선 — 3분·4분·5분 모두 같은 리듬으로 차오른다
+      const ct = this.clearTimeSec || 180;
+      const prog = this.elapsed / ct;
+      const early = prog < 0.12 ? 0 : prog < 0.65 ? 1 : 2;
+      const rush = prog < 0.22 ? 1 : 0;
       const endlessBoost = this.endless ? Math.min(5, Math.floor(this.elapsed / 70)) : 0;
-      const count = 2 + Math.floor(this.elapsed / 20) + early + endlessBoost + (this.hyper ? HYPER.countBonus : 0) + st;
+      const count = 2 + Math.floor(prog * 8) + early + endlessBoost + (this.hyper ? HYPER.countBonus : 0) + st;
       const cap = 9 + Math.floor(st * 0.75);
-      const distBase = this.elapsed < 40 ? 290 : 330;
-      const distSpan = this.elapsed < 40 ? 90 : 110;
+      const distBase = rush ? 290 : 330;
+      const distSpan = rush ? 90 : 110;
       for (let i = 0; i < Math.min(cap, count); i++) {
         const ang = Math.random() * Math.PI * 2;
         const dist = distBase + Math.random() * distSpan;
@@ -3156,7 +3193,7 @@
     }
 
     // 보스 예고: 바닥 경고선 + 느낌표 → 1.4초 뒤 실제 등장
-    warnBoss() {
+    warnBoss(tier = 'boss') {
       const ang = Math.random() * Math.PI * 2;
       const x = Phaser.Math.Clamp(this.player.x + Math.cos(ang) * 320, 80, WORLD - 80);
       const y = Phaser.Math.Clamp(this.player.y + Math.sin(ang) * 320, 80, WORLD - 80);
@@ -3180,11 +3217,11 @@
         if (!this.scene.isActive()) { this.bossPending = false; this.bossWarnPos = null; return; }
         this.bossPending = false;
         this.bossWarnPos = null;
-        this.spawnBoss(x, y);
+        this.spawnBoss(x, y, tier);
       });
     }
 
-    spawnBoss(x0, y0) {
+    spawnBoss(x0, y0, tier = 'boss') {
       const ang = Math.random() * Math.PI * 2;
       const x = x0 !== undefined ? x0 : Phaser.Math.Clamp(this.player.x + Math.cos(ang) * 320, 60, WORLD - 60);
       const y = y0 !== undefined ? y0 : Phaser.Math.Clamp(this.player.y + Math.sin(ang) * 320, 60, WORLD - 60);
@@ -3193,7 +3230,10 @@
       b.baseScaleX = b.scaleX;
       b.baseScaleY = b.scaleY;
       b.body.setCircle(38, b.width / 2 - 38, b.height / 2 - 38);
-      b.hp = (420 + this.elapsed * 8) * (this.hyper ? 1.2 : 1);
+      // v30: 미니보스(0.62×) / 최종 보스(1.05×) + 스테이지 강함 보정 일부 반영
+      const tierMul = tier === 'mini' ? 0.62 : 1.05;
+      b.bossTier = tier;
+      b.hp = (420 + this.elapsed * 8) * (this.hyper ? 1.2 : 1) * (0.75 + 0.25 * (this.stage.enemyMult || 1)) * tierMul;
       b.maxHp = b.hp;
       b.spd = 78;
       b.isBoss = true;
@@ -3213,8 +3253,9 @@
       if (bossTitle) bossTitle.textContent = t('hud.bossName');
       $('hud-boss-bar').classList.remove('hidden');
       $('hud-boss-bar').classList.remove('phase2');
-      this.showFloatText(this.player.x, this.player.y - 62, t('bt.bossAppear'), '#be123c', 22);
+      this.showFloatText(this.player.x, this.player.y - 62, t(tier === 'mini' ? 'bt.miniBossAppear' : 'bt.bossAppear'), '#be123c', 22);
       this.cameras.main.shake(300, 0.012);
+      this.camKick(Math.atan2(y - this.player.y, x - this.player.x), 13, 170);
       this.cameras.main.flash(220, 255, 60, 120);
     }
 
@@ -3692,9 +3733,10 @@
           o.y = o.fxY0 - o.fxDist * k;
           o.setAlpha(1 - k);
           if (o.fxPop) {
-            const t2 = Math.min(1, o.fxAge / 0.11);
+            const t2 = Math.min(1, o.fxAge / (o.fxPop === 2 ? 0.13 : 0.11));
             const back = 1 + 2.70158 * Math.pow(t2 - 1, 3) + 1.70158 * Math.pow(t2 - 1, 2); // Back.easeOut
-            o.setScale(0.55 + 0.63 * back);
+            if (o.fxPop === 2) o.setScale(0.5 + 0.92 * back);
+            else o.setScale(0.55 + 0.63 * back);
           }
         }
       }
@@ -4178,6 +4220,21 @@
         this.hitstopUntil = 0;
         this.physics.world.resume();
       }
+      // v30: 슬로모 펄스 종료 · 방향성 카메라 킥 감쇠
+      if (this.slowMoUntil && this.time.now >= this.slowMoUntil) {
+        this.slowMoUntil = 0;
+        this.physics.world.timeScale = 1;
+      }
+      if (this.camKickUntil) {
+        const rem = this.camKickUntil - this.time.now;
+        if (rem > 0) {
+          const k = rem / (this.camKickDur || 1);
+          this.cameras.main.setFollowOffset(Math.cos(this.camKickAng) * this.camKickPow * k, Math.sin(this.camKickAng) * this.camKickPow * k);
+        } else {
+          this.camKickUntil = 0;
+          this.cameras.main.setFollowOffset(0, 0);
+        }
+      }
       if (this.pendingSecondArcana) {
         this.pendingSecondArcana = false;
         this.openArcanaChoice('second');
@@ -4314,7 +4371,7 @@
             const last = r.hitMap.get(e) || 0;
             if (time - last > 350) {
               r.hitMap.set(e, time);
-              this.damageEnemy(e, (r.dmgBase || 18) * this.atkMult, rx, ry);
+              this.damageEnemy(e, (r.dmgBase || 18) * this.atkMult, rx, ry, 0, !!r.evo);
             }
           }
         });
@@ -4332,7 +4389,7 @@
           if (e.wobPhase === undefined) e.wobPhase = Math.random() * Math.PI * 2;
           const w = Math.sin(time * 0.009 + e.wobPhase) * 0.07;
           let sq = 0;
-          if (e.squashUntil && time < e.squashUntil) sq = 0.14 * ((e.squashUntil - time) / 75);
+          if (e.squashUntil && time < e.squashUntil) sq = (e.squashAmt || 0.14) * ((e.squashUntil - time) / (e.squashDur || 75));
           e.setScale(e.baseScaleX * (1 + w) * (1 + sq), e.baseScaleY * (1 - w) * (1 - sq));
         }
         if (time < (e.frozenUntil || 0)) {
@@ -4610,6 +4667,7 @@
         const a = baseAng + (i - (cnt - 1) / 2) * 0.16;
         const p = this.projectiles.create(this.player.x, this.player.y, 'lemon_tex').setDepth(11);
         p.kind = 'pop';
+        p.evo = !!this.evolved.lemon;
         p.dmg = (14 + this.weapons.lemon * 5) * this.atkMult;
         p.setVelocity(Math.cos(a) * 440, Math.sin(a) * 440);
         p.trailR = 4;
@@ -4619,6 +4677,7 @@
     }
 
     castBalloon() {
+      const evo = !!this.evolved.balloon;
       const tx = Phaser.Math.Clamp(this.player.x + (Math.random() - 0.5) * 200, 60, WORLD - 60);
       const ty = Phaser.Math.Clamp(this.player.y + (Math.random() - 0.5) * 200, 60, WORLD - 60);
       const b = this.add.image(tx, ty, 'balloon_tex').setDepth(14).setScale(0.6);
@@ -4638,7 +4697,7 @@
           }
           this.enemies.getChildren().forEach((e) => {
             if (Phaser.Math.Distance.Between(tx, ty, e.x, e.y) < 120) {
-              this.damageEnemy(e, (30 + this.weapons.balloon * 11) * this.atkMult, tx, ty, 110);
+              this.damageEnemy(e, (30 + this.weapons.balloon * 11) * this.atkMult, tx, ty, 110, evo);
             }
           });
         },
@@ -4651,6 +4710,7 @@
         const a = (Math.PI * 2 * i) / cnt;
         const n = this.projectiles.create(this.player.x, this.player.y, 'note_tex').setDepth(11);
         n.kind = 'pop';
+        n.evo = !!this.evolved.note;
         n.dmg = (18 + this.weapons.note * 6) * this.atkMult;
         n.setVelocity(Math.cos(a) * 270, Math.sin(a) * 270);
         this.time.delayedCall(950, () => n.active && n.destroy());
@@ -4702,7 +4762,7 @@
         if (d < len) {
           const ea = Math.atan2(e.y - this.player.y, e.x - this.player.x);
           if (Math.abs(Phaser.Math.Angle.Wrap(ea - ang)) < 0.35) {
-            this.damageEnemy(e, (34 + this.weapons.prism * 12) * this.atkMult, this.player.x, this.player.y, 90);
+            this.damageEnemy(e, (34 + this.weapons.prism * 12) * this.atkMult, this.player.x, this.player.y, 90, evo);
           }
         }
       });
@@ -4731,6 +4791,7 @@
         const a = baseAng + k * 0.22;
         const p = this.projectiles.create(this.player.x, this.player.y, 'popcorn_tex').setTint(0x10d998).setDepth(11);
         p.kind = 'pop';
+        p.evo = !!this.evolved.fan;
         p.dmg = (16 + this.weapons.fan * 5) * this.atkMult;
         p.setVelocity(Math.cos(a) * 320, Math.sin(a) * 320);
         p.trailR = 4;
@@ -4748,6 +4809,7 @@
         const a = baseA + (i - (count - 1) / 2) * 0.26;
         const p = this.projectiles.create(this.player.x, this.player.y, 'bubble_tex').setTint(0x7dd3fc).setScale(1.15).setDepth(11);
         p.kind = 'pop';
+        p.evo = !!this.evolved.snowball;
         p.dmg = (18 + lv * 6) * this.atkMult;
         p.freeze = (this.perk.freeze || 1) * (400 + lv * 60);
         p.trailR = 5;
@@ -4759,6 +4821,7 @@
 
     castMeteor() {
       const lv = this.weapons.meteor;
+      const evo = !!this.evolved.meteor;
       const count = (lv >= 5 ? 4 : (lv >= 3 ? 2 : 1)) + (this.perk.meteor || 0);
       for (let i = 0; i < count; i++) {
         const mx = this.player.x + Phaser.Math.Between(-150, 150);
@@ -4780,7 +4843,7 @@
           this.cameras.main.shake(70, 0.0032);
           this.enemies.getChildren().forEach((e) => {
             if (Phaser.Math.Distance.Between(mx, my, e.x, e.y) <= rad) {
-              this.damageEnemy(e, (28 + lv * 8) * this.atkMult, mx, my, 120);
+              this.damageEnemy(e, (28 + lv * 8) * this.atkMult, mx, my, 120, evo);
             }
           });
         });
@@ -4807,7 +4870,7 @@
         this.fxSpark(e.x, e.y, 0xf5d0fe, 7, { speed: 200, life: 0.3, r: 4 });
         this.paintAt(e.x, e.y, 44);
         this.damageBreakablesNear(e.x, e.y, 54, (26 + lv * 9) * this.atkMult);
-        this.damageEnemy(e, (26 + lv * 9) * this.atkMult, e.x, e.y - 20, 80);
+        this.damageEnemy(e, (26 + lv * 9) * this.atkMult, e.x, e.y - 20, 80, !!this.evolved.thunder);
       }
     }
 
@@ -4842,7 +4905,7 @@
 
       this.enemies.getChildren().forEach((e) => {
         if (Phaser.Math.Distance.Between(hx, hy, e.x, e.y) <= rad) {
-          this.damageEnemy(e, (26 + lv * 10) * this.atkMult, hx, hy, 120);
+          this.damageEnemy(e, (26 + lv * 10) * this.atkMult, hx, hy, 120, !!this.evolved.hammer);
         }
       });
     }
@@ -4856,6 +4919,7 @@
         const a = ang + (i - (cnt - 1) / 2) * 0.22;
         const p = this.projectiles.create(this.player.x, this.player.y, 'bubble_tex').setDepth(11);
         p.kind = 'bubble';
+        p.evo = !!this.evolved.bubble;
         p.dmg = (18 + this.weapons.bubble * 7) * this.atkMult;
         p.setVelocity(Math.cos(a) * 340, Math.sin(a) * 340);
         this.time.delayedCall(1500, () => p.active && p.destroy());
@@ -4871,6 +4935,7 @@
         const a = ang + i * 0.4;
         const d = this.projectiles.create(this.player.x, this.player.y, 'duck_tex').setDepth(12);
         d.kind = 'duck';
+        d.evo = !!this.evolved.duck;
         d.dmg = (22 + this.weapons.duck * 8) * this.atkMult;
         d.setVelocity(Math.cos(a) * 390, Math.sin(a) * 390);
         this.tweens.add({ targets: d, angle: 720, duration: 1200 });
@@ -4885,6 +4950,7 @@
     }
 
     castPopcorn() {
+      const evo = !!this.evolved.popcorn;
       const target = this.nearestEnemy();
       const tx = target ? target.x : this.player.x + (Math.random() - 0.5) * 200;
       const ty = target ? target.y : this.player.y + (Math.random() - 0.5) * 200;
@@ -4905,7 +4971,7 @@
           this.showFloatText(tx, ty - 16, `🍿 ${t('bt.pop')}`, '#ff7a00', 18);
           this.enemies.getChildren().forEach((e) => {
             if (Phaser.Math.Distance.Between(tx, ty, e.x, e.y) < 95) {
-              this.damageEnemy(e, (28 + this.weapons.popcorn * 10) * this.atkMult, tx, ty, 90);
+              this.damageEnemy(e, (28 + this.weapons.popcorn * 10) * this.atkMult, tx, ty, 90, evo);
             }
           });
           // 4방향 미니 팝콘탄
@@ -4913,6 +4979,7 @@
             const a = (Math.PI / 2) * k + 0.4;
             const sub = this.projectiles.create(tx, ty, 'popcorn_tex').setScale(0.75).setDepth(11);
             sub.kind = 'pop';
+            sub.evo = evo;
             sub.dmg = (12 + this.weapons.popcorn * 4) * this.atkMult;
             sub.setVelocity(Math.cos(a) * 260, Math.sin(a) * 260);
             this.time.delayedCall(600, () => sub.active && sub.destroy());
@@ -4928,7 +4995,7 @@
         this.stampSplash(enemy.x, enemy.y, 70, 0x00b4ff);
         this.fxRing(enemy.x, enemy.y, 14, 0x7dd3fc, { dur: 230, width: 3, scale: 2.4, depth: 12 });
         this.fxSpark(enemy.x, enemy.y, 0xbae6fd, 4, { speed: 140, life: 0.24, r: 4 });
-        this.damageEnemy(enemy, proj.dmg, proj.x, proj.y, 40);
+        this.damageEnemy(enemy, proj.dmg, proj.x, proj.y, 40, proj.evo);
         this.trySplit(proj);
         proj.destroy();
       } else if (proj.kind === 'pop') {
@@ -4940,14 +5007,14 @@
           this.fxRing(enemy.x, enemy.y, 12, 0x7dd3fc, { dur: 240, width: 3, scale: 2.2, depth: 12 });
         }
         this.fxSpark(proj.x, proj.y, 0xfff3c4, 4, { speed: 120, life: 0.2, r: 3.5 });
-        this.damageEnemy(enemy, proj.dmg, proj.x, proj.y, 34);
+        this.damageEnemy(enemy, proj.dmg, proj.x, proj.y, 34, proj.evo);
         this.trySplit(proj);
         proj.destroy();
       } else if (proj.kind === 'duck') {
         if (!proj.lastHit || this.time.now - proj.lastHit > 250) {
           proj.lastHit = this.time.now;
           this.fxSpark(proj.x, proj.y, 0xffe066, 4, { speed: 150, life: 0.22, r: 4 });
-          this.damageEnemy(enemy, proj.dmg, proj.x, proj.y, 60);
+          this.damageEnemy(enemy, proj.dmg, proj.x, proj.y, 60, proj.evo);
         }
       }
     }
@@ -4962,6 +5029,7 @@
         const p = this.projectiles.create(proj.x, proj.y, 'popcorn_tex').setTint(0x38bdf8).setScale(0.8).setDepth(11);
         p.kind = 'pop';
         p.noSplit = true;
+        p.evo = proj.evo;
         p.dmg = proj.dmg * 0.55;
         p.setVelocity(Math.cos(a) * 300, Math.sin(a) * 300);
         this.time.delayedCall(600, () => p.active && p.destroy());
@@ -4976,7 +5044,7 @@
       else e.clearTint();
     }
 
-    damageEnemy(e, dmg, srcX, srcY, knock = 0) {
+    damageEnemy(e, dmg, srcX, srcY, knock = 0, evo = false) {
       if (!e.active) return;
       const nowMs = this.time.now;
       const crit = Math.random() < (this.critChance || 0.12);
@@ -4984,12 +5052,16 @@
       e.hp -= val;
       if (e.isBoss && e.phase === 1 && e.hp <= e.maxHp * 0.5) this.enterBossPhase2(e);
 
-      // v24: 화이트 플래시 — 맞은 순간 1~2프레임 하얗게 번쩍인다
+      // v24: 화이트 플래시 — 맞은 순간 1~2프레임 하얗게 번쩍인다 (v30: 크리티컬은 조금 더 길고 선명하게)
       e.setTintFill(0xffffff);
       // v29: delayedCall 타이머 대신 e.flashUntil — 적 순회 루프에서 제 시간에 복원(피격당 타이머 생성 제거)
-      e.flashUntil = nowMs + (crit ? 85 : 55);
+      e.flashUntil = nowMs + (crit ? 100 : 64);
 
-      // v24: 히트스톱 — 크리티컬·강타·보스 피격 순간 짧게 멈춰 손맛을 준다 (쿨다운으로 답답함 방지)
+      // v30: 피격 방향 — 넉백·스쿼시·카메라 킥의 기준
+      const hitAng = Math.atan2(e.y - srcY, e.x - srcX);
+      const fromPlayer = Math.atan2(e.y - this.player.y, e.x - this.player.x);
+
+      // v24/v30: 히트스톱 — 크리티컬·강타·보스 피격 순간 짧게 멈춰 손맛을 준다 (쿨다운으로 답답함 방지)
       if (!this.hitstopCooldownAt || nowMs > this.hitstopCooldownAt) {
         const heavy = val >= 60;
         if (crit || heavy || e.isBoss) {
@@ -4999,36 +5071,53 @@
       }
 
       if (crit) {
-        this.showFloatText(e.x, e.y - 30, `${t('bt.crit')} ${val}!`, '#ff7a00', 22, { pop: true });
-        this.hitFlash(e.x, e.y, 58, 0xffd400);
+        // v30: 크리티컬 팝업 — 골드, 진화 무기 히트는 무지개 + 더 큰 바운스
+        const critCol = evo ? RAINBOW_COLS[(this.combo + this.kills) % RAINBOW_COLS.length] : '#ffd400';
+        this.showFloatText(e.x, e.y - 30, `${t('bt.crit')} ${val}!`, critCol, 25, { pop: true, big: true });
+        this.hitFlash(e.x, e.y, 62, evo ? 0xffffff : 0xffd400);
         this.fxSpark(e.x, e.y, 0xffd400, 9, { speed: 210, life: 0.34, r: 5, depth: 16 });
+        if (evo) this.fxSpark(e.x, e.y, PALETTE[Math.floor(Math.random() * PALETTE.length)], 5, { speed: 240, life: 0.32, r: 4.5, depth: 16 });
         this.fxRing(e.x, e.y, 16, 0xffffff, { dur: 240, width: 3, scale: 2.2, depth: 16 });
         if (!this.lastShake || nowMs - this.lastShake > 110) {
           this.lastShake = nowMs;
-          this.cameras.main.shake(95, 0.0062);
+          this.cameras.main.shake(100, e.isBoss ? 0.0085 : 0.0068);
+          this.camKick(fromPlayer, e.isBoss ? 11 : 5.5, 110);
           this.cameras.main.flash(55, 255, 255, 255);
         }
         SFX.playCrit(comboPitch(this.combo || 0));
       } else {
         const isBig = val >= 45;
-        this.showFloatText(e.x, e.y - 20, isBig ? `${val}!` : `${val}`, isBig ? '#ff2a78' : '#1e1b4b', isBig ? 19 : 15, { pop: isBig });
+        const size = isBig ? (evo ? 21 : 19) : (evo ? 16 : 15);
+        const color = isBig ? (evo ? '#b45309' : '#ff2a78') : (evo ? '#6d28d9' : '#1e1b4b');
+        this.showFloatText(e.x, e.y - 20, isBig ? `${val}!` : `${val}`, color, size, { pop: isBig });
         if (isBig) {
           this.fxSpark(e.x, e.y, 0xff9ec4, 5, { speed: 130, life: 0.26, r: 4 });
           if (!this.lastShake || nowMs - this.lastShake > 150) {
             this.lastShake = nowMs;
-            this.cameras.main.shake(50, 0.0028);
+            this.cameras.main.shake(55, e.isBoss ? 0.006 : 0.0032);
+            this.camKick(fromPlayer, e.isBoss ? 8 : 3.5, 100);
           }
         } else {
+          // v30: 일반 히트에도 잉크 방울이 톡 튀는 풀링 스플래터 (2방울, 할당 0)
+          for (let k = 0; k < 2; k++) {
+            const a = Math.random() * 6.2832;
+            const sp = 80 + Math.random() * 130;
+            this.fxDotRaw(e.x, e.y, 2.4 + Math.random() * 2.2, 0xfff6c9, Math.cos(a) * sp, Math.sin(a) * sp, 0.18 + Math.random() * 0.14, 0, 15, 0.95);
+          }
+          if (e.isBoss) this.camKick(fromPlayer, 6, 90);
           SFX.playHit(comboPitch(this.combo || 0));
         }
       }
 
-      if (knock > 0) {
-        const ang = Math.atan2(e.y - srcY, e.x - srcX);
-        e.x += Math.cos(ang) * (knock * 0.58);
-        e.y += Math.sin(ang) * (knock * 0.58);
-        e.squashUntil = nowMs + 75; // v29: 피격마다 tween 대신 적 루프에서 스쿼시 계산
+      // v30: 리코일 넉백 + 스쿼시/스트레치 (크리티컬은 더 크게, 일반 타격도 살짝 밀려난다)
+      const recoil = knock > 0 ? knock * 0.58 : (crit ? 9 : 2.6);
+      if (recoil > 0) {
+        e.x += Math.cos(hitAng) * recoil;
+        e.y += Math.sin(hitAng) * recoil;
       }
+      e.squashDur = crit ? 115 : 80;
+      e.squashAmt = crit ? 0.22 : 0.15;
+      e.squashUntil = nowMs + e.squashDur; // v29: 피격마다 tween 대신 적 루프에서 스쿼시 계산
 
       if (e.hp <= 0) this.killEnemy(e, srcX, srcY);
     }
@@ -5070,8 +5159,8 @@
       this.dropGem(e.x, e.y, (isBoss || isElite) ? 'dia' : (Math.random() < 0.08 ? 'dia' : 'xp'));
       // v28: 물감 칠한 자리에서 적을 처치하면 피버 게이지가 미세하게 더 차오른다
       if (this.isOnPainted(e.x, e.y)) this.addFever(0.7 * (this.feverMult || 1) * (this.feverGainMult || 1) * (this.perk.feverGain || 1));
-      // v19: 첫 2분은 경험치 보석이 한 번 더 떨어져 초반 레벨업·진화가 빨라진다
-      if (this.elapsed < 120 && !isBoss && !isElite && Math.random() < 0.45) {
+      // v19/v30: 초반 구간(스테이지 길이의 65%까지)은 경험치 보석이 한 번 더 떨어져 레벨업·진화가 빨라진다
+      if (this.elapsed < (this.xpBonusUntil || 120) && !isBoss && !isElite && Math.random() < 0.45) {
         this.dropGem(e.x + (Math.random() - 0.5) * 26, e.y + (Math.random() - 0.5) * 26, 'xp');
       }
 
@@ -5102,9 +5191,10 @@
         checkArcanaUnlocks();
         const bossGems = Math.round((this.save.vipActive ? 40 : 20) * this.hyperReward);
         this.runGems += bossGems;
-        // v23: 히트스톱 + 적 슬로우 + 물감 대폭발 → 손맛 극대화
-        this.hitStop(130);
+        // v23/v30: 보스 격파 셀레브레이션 — 정지 프레임 → 0.35초 슬로모 펄스 + 방사형 물감 폭발 + 전용 격파음
+        this.hitStop(140);
         this.enemySlowUntil = this.time.now + 560;
+        this.slowMoPulse(SLOWMO_PULSE_MS, 2.2, 150);
         this.bossPaintNova(e.x, e.y);
         this.dropGemBurst(e.x, e.y, 22, true);
         this.setExpr('joy', 1600);
@@ -5113,8 +5203,9 @@
           if (this.avatar && this.avatar.active) this.avatar.setScale(this.avatarBaseScale);
         });
         this.spawnChest(e.x, e.y);
-        this.showFloatText(e.x, e.y - 40, t('bt.bossKill', { g: bossGems }), '#ff2a78', 22);
-        SFX.playFever();
+        this.showFloatText(e.x, e.y - 40, t('bt.bossKill', { g: bossGems }), '#ff2a78', 22, { pop: true, big: true });
+        SFX.playBossKill();
+        this.camKick(Math.atan2(e.y - this.player.y, e.x - this.player.x), 16, 220);
         this.cameras.main.shake(430, 0.016);
         this.cameras.main.flash(340, 255, 240, 160);
 
@@ -5133,6 +5224,36 @@
       this.physics.world.pause();
       this.hitstopUntil = this.time.now + ms;
       this.hitstopCount = (this.hitstopCount || 0) + 1;
+    }
+
+    // v30: 쿨다운 스로틀 히트스톱 — 일반 플레이가 끊기지 않게 최소 간격을 둔다
+    tryHitStop(ms = HITSTOP_CRIT_MS) {
+      const nowMs = this.time.now;
+      if (this.hitstopCooldownAt && nowMs <= this.hitstopCooldownAt) return false;
+      this.hitstopCooldownAt = nowMs + HITSTOP_COOLDOWN_MS;
+      this.hitStop(ms);
+      return true;
+    }
+
+    // v30: 방향성 마이크로 카메라 킥 — 때린 방향으로 카메라를 순간적으로 밀었다가 감쇠시킨다 (월드 px)
+    camKick(angle, power = 5, dur = 110) {
+      this.camKickAng = angle;
+      this.camKickPow = power;
+      this.camKickDur = dur;
+      this.camKickUntil = this.time.now + dur;
+      this.camKickCount = (this.camKickCount || 0) + 1;
+    }
+
+    // v30: 짧은 슬로모 펄스 — Arcade 물리 timeScale을 잠시 올려 적·투사체가 슬로모션처럼 흐른다
+    slowMoPulse(ms = SLOWMO_PULSE_MS, scale = 2.2, delayMs = 0) {
+      const fire = () => {
+        if (!this.scene || !this.scene.isActive() || !this.physics || !this.physics.world) return;
+        this.physics.world.timeScale = scale;
+        this.slowMoUntil = this.time.now + ms;
+        this.slowMoCount = (this.slowMoCount || 0) + 1;
+      };
+      if (delayMs > 0) this.time.delayedCall(delayMs, fire);
+      else fire();
     }
 
     addCombo(x, y) {
@@ -5270,6 +5391,8 @@
       if (b.aura) b.aura.setFillStyle(0xff1744, 0.22).setScale(1.25);
       this.cameras.main.flash(340, 255, 70, 130);
       this.cameras.main.shake(380, 0.013);
+      this.camKick(Math.atan2(b.y - this.player.y, b.x - this.player.x), 14, 180);
+      this.tryHitStop(55);
       SFX.playBossWarn();
       this.setExpr('hurt', 700);
       this.showFloatText(b.x, b.y - 96, t('bt.phase2'), '#ff2a78', 24);
@@ -5421,7 +5544,7 @@
         this.xp -= this.nextXp;
         this.lv++;
         if (this.lv === 2 && !this.firstLevelAt) this.firstLevelAt = this.elapsed;
-        this.nextXp = Math.round(this.nextXp * 1.28 + 5);
+        this.nextXp = Math.round(this.nextXp * 1.22 + 3);
         this.queueLevelUp();
       }
     }
@@ -5429,7 +5552,7 @@
     // v29: 보석 상한(GEM_CAP) 초과 드롭은 스프라이트를 만들지 않고 즉시 보상으로 합산 (경제는 동일)
     grantGemDirect(type) {
       if (type === 'dia') this.runGems += Math.max(1, Math.round(2 * this.hyperReward));
-      else this.gainXp(Math.round((this.xpPerGem || 3) * (this.elapsed < 120 ? 1.05 : 1)));
+      else this.gainXp(Math.round((this.xpPerGem || 3) * (this.elapsed < (this.xpBonusUntil || 120) ? 1.05 : 1)));
     }
 
     dropGem(x, y, type) {
@@ -5547,12 +5670,13 @@
       // v24: 크리티컬·강타 숫자는 톡 튀는 팝업으로 (크기·색상 차등)
       // v29: tween 대신 updateFx에서 직접 이동·페이드·팝 스케일을 계산 (팝업당 tween 1~2개 제거)
       const pop = !!(opts && opts.pop);
-      o.setPosition(x, y).setAlpha(1).setScale(pop ? 0.55 : 1).setVisible(true).setActive(true);
+      const big = !!(opts && opts.big);
+      o.setPosition(x, y).setAlpha(1).setScale(pop ? (big ? 0.5 : 0.55) : 1).setVisible(true).setActive(true);
       o.fxAge = 0;
-      o.fxLife = pop ? 0.62 : 0.48;
+      o.fxLife = pop ? (big ? 0.72 : 0.62) : 0.48;
       o.fxY0 = y;
-      o.fxDist = pop ? 40 : 30;
-      o.fxPop = pop;
+      o.fxDist = pop ? (big ? 48 : 40) : 30;
+      o.fxPop = pop ? (big ? 2 : 1) : 0;
     }
 
     // v23: 보석을 몰아 먹어 레벨업이 겹치면 순서대로 카드를 띄운다
@@ -5732,6 +5856,15 @@
       const evoNow = candidates.filter((c) => c.kind === 'evolve');
       if (evoNow.length && !pool.some((p) => p.kind === 'evolve')) {
         pool = [evoNow[0], ...pool.slice(0, 2)];
+      } else if (!evoNow.length) {
+        // v30: 5레벨 무기의 진화 짝 패시브가 아직 없으면 카드 한 장을 확보해 진화가 스테이지 중후반에 자연스럽게 완성되게 한다
+        const needPair = Object.keys(this.weapons)
+          .filter((k) => this.weapons[k] >= 5 && !this.evolved[k] && !(this.passives[WEAPONS[k].pair] >= 1))
+          .map((k) => WEAPONS[k].pair)
+          .find((pid) => (this.passives[pid] || 0) < 5 && candidates.some((c) => c.kind === 'passive' && c.id === pid));
+        if (needPair && !pool.some((p) => p.kind === 'passive' && p.id === needPair)) {
+          pool = [{ kind: 'passive', id: needPair }, ...pool.slice(0, 2)];
+        }
       }
       if (!pool.length) pool = [{ kind: 'heal', id: 'heal' }];
 
@@ -5798,6 +5931,10 @@
     triggerGameOver() {
       this.paused = true;
       this.physics.pause();
+      this.physics.world.timeScale = 1;
+      this.slowMoUntil = 0;
+      this.camKickUntil = 0;
+      if (this.cameras && this.cameras.main) this.cameras.main.setFollowOffset(0, 0);
       SFX.stopBGM();
       SFX.setBoss(false);
       SFX.setFever(false);
