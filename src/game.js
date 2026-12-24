@@ -6197,7 +6197,7 @@
         for (let i = 0; i < fpool.length; i++) {
           const q = fpool[i];
           if (!q.active || q === o) continue;
-          if (Math.abs(q.x - x) < 74 && Math.abs((q.fxY0 || q.y) - sy) < minGap) { clash = true; break; }
+          if (Math.abs(q.x - x) < 74 && Math.abs(q.y - sy) < minGap) { clash = true; break; }
         }
         if (!clash) break;
         sy -= stepY;
