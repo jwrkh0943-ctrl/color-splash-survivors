@@ -492,7 +492,7 @@
         }, i * 800);
       });
       if (activeScene && activeScene.player && activeScene.player.active) {
-        activeScene.showFloatText(activeScene.player.x, activeScene.player.y - 84, t('rune.unlockToast', { name: L(out[0]) }), '#c084fc', 18);
+        activeScene.showFloatText(activeScene.player.x, activeScene.player.y - 96, t('rune.unlockToast', { name: L(out[0]) }), '#c084fc', 18);
         activeScene.cameras.main.flash(240, 200, 160, 255);
       }
     }
@@ -2635,12 +2635,12 @@
       if (kind === 'rainbow') {
         this.fieldBoostUntil = this.elapsed + 8;
         SFX.playBoost();
-        this.showFloatText(this.player.x, this.player.y - 60, t('field.rainbow'), '#ff2a78', 18);
+        this.showFloatText(this.player.x, this.player.y - 72, t('field.rainbow'), '#ff2a78', 18);
         this.cameras.main.flash(200, 255, 220, 120);
         this.paintAt(this.player.x, this.player.y, 220);
       } else if (kind === 'magnet') {
         SFX.playPickup();
-        this.showFloatText(this.player.x, this.player.y - 60, t('field.magnet'), '#0284c7', 18);
+        this.showFloatText(this.player.x, this.player.y - 72, t('field.magnet'), '#0284c7', 18);
         this.gems.getChildren().slice().forEach((g) => {
           if (!g.active) return;
           this.tweens.add({ targets: g, x: this.player.x, y: this.player.y, duration: 220 + Math.random() * 160, onComplete: () => g.active && this.onCollectGem(this.player, g) });
@@ -2648,7 +2648,7 @@
       } else if (kind === 'bomb') {
         this.cameras.main.shake(240, 0.01);
         SFX.playBoom();
-        this.showFloatText(this.player.x, this.player.y - 60, t('field.bomb'), '#b91c1c', 18);
+        this.showFloatText(this.player.x, this.player.y - 72, t('field.bomb'), '#b91c1c', 18);
         this.paintAt(ix, iy, 300);
         this.hitFlash(ix, iy, 150, 0xef4444);
         const boom = this.add.circle(ix, iy, 40, 0xffd400, 0.5).setDepth(15);
@@ -2666,7 +2666,7 @@
         this.drawHpBar();
         this.setExpr('joy', 700);
         SFX.playPickup();
-        this.showFloatText(this.player.x, this.player.y - 60, t('field.heal', { n: heal }), '#db2777', 18);
+        this.showFloatText(this.player.x, this.player.y - 72, t('field.heal', { n: heal }), '#db2777', 18);
       }
       this.time.delayedCall(8000 + Math.random() * 6000, () => {
         if (this.scene.isActive() && this.pickups.countActive() < 18) this.spawnPickup();
@@ -2795,12 +2795,12 @@
         const heal = Math.round(this.maxHp * 0.28) + 6;
         this.hp = Math.min(this.maxHp, this.hp + heal);
         this.drawHpBar();
-        this.showFloatText(x, y - 26, t('obj.heal', { n: heal }), '#db2777', 17);
+        this.showFloatText(x, y - 38, t('obj.heal', { n: heal }), '#db2777', 17);
         this.setExpr('joy', 600);
         SFX.playPickup();
       } else if (r < 0.56) {
         // 전체 보석 자석
-        this.showFloatText(x, y - 26, t('obj.magnet'), '#0284c7', 17);
+        this.showFloatText(x, y - 38, t('obj.magnet'), '#0284c7', 17);
         this.fxRingDouble(x, y, 30, 0x38bdf8, { dur: 340, width: 5 });
         this.gems.getChildren().forEach((g) => { g.suckAt = this.time.now + 30; g.suckSpeed = 760; });
         for (let i = 0; i < 4; i++) {
@@ -2812,7 +2812,7 @@
         // 화면 물감 폭탄 (전멸기)
         this.cameras.main.flash(240, 255, 255, 255);
         this.cameras.main.shake(220, 0.009);
-        this.showFloatText(x, y - 26, t('obj.bomb'), '#b91c1c', 18);
+        this.showFloatText(x, y - 38, t('obj.bomb'), '#b91c1c', 18);
         PALETTE.forEach((c, i) => {
           this.time.delayedCall(i * 45, () => {
             if (this.scene.isActive()) this.fxRing(x, y, 60, c, { dur: 480, width: 6, scale: 4.4, depth: 15, alpha: 0.65 });
@@ -2828,13 +2828,13 @@
             this.damageEnemy(e, dmg, x, y, 80);
           }
         });
-        if (killed) this.showFloatText(this.player.x, this.player.y - 54, t('obj.bombKill', { n: killed }), '#ff2a78', 17);
+        if (killed) this.showFloatText(this.player.x, this.player.y - 66, t('obj.bombKill', { n: killed }), '#ff2a78', 17);
         SFX.playBoom();
       } else {
         const coins = Math.round((28 + Math.random() * 24) * (this.greedMult || 1));
         this.save.coins += coins;
         persist();
-        this.showFloatText(x, y - 26, t('obj.coin', { n: coins }), '#b45309', 17);
+        this.showFloatText(x, y - 38, t('obj.coin', { n: coins }), '#b45309', 17);
         for (let i = 0; i < 8; i++) {
           const a = Math.random() * Math.PI * 2;
           this.fxDot(x, y, {
@@ -3120,7 +3120,7 @@
       this.cameras.main.flash(240, 255, 236, 140);
       this.cameras.main.shake(240, 0.0085);
       this.hitFlash(this.player.x, this.player.y, 110, 0xffd400);
-      this.showFloatText(this.player.x, this.player.y - 45, t('bt.feuer'), '#ff2a78', 22);
+      this.showFloatText(this.player.x, this.player.y - 68, t('bt.feuer'), '#ff2a78', 22);
       const frame = $('fever-frame');
       if (frame) frame.classList.add('on');
       this.feverBurst();
@@ -3289,7 +3289,7 @@
           r: 6, color: PALETTE[i % PALETTE.length], vx: Math.cos(a) * 240, vy: Math.sin(a) * 220, life: 0.45, depth: 15,
         });
       }
-      this.showFloatText(cx, cy - 20, t('loop.burst'), '#ff2a78', 22, { pop: true });
+      this.showFloatText(cx, cy - 52, t('loop.burst'), '#ff2a78', 22, { pop: true });
       this.hitLoop = { area: Math.round(area), hits: hitCount, cells: filled, dmg: Math.round(dmg), at: +this.elapsed.toFixed(1) };
     }
 
@@ -3344,7 +3344,7 @@
       SFX.playFever();
       this.cameras.main.flash(220, 255, 220, 80);
       this.cameras.main.shake(140, 0.005);
-      this.showFloatText(this.player.x, this.player.y - 60, t('can.pick', { s: dur }), '#b45309', 20, { pop: true });
+      this.showFloatText(this.player.x, this.player.y - 74, t('can.pick', { s: dur }), '#b45309', 20, { pop: true });
       this.paintAt(this.player.x, this.player.y, 220);
     }
 
@@ -3371,7 +3371,7 @@
       }
       if (!active) {
         if (this.canUntil > 0) {
-          this.showFloatText(this.player.x, this.player.y - 44, t('can.end'), '#64748b', 15);
+          this.showFloatText(this.player.x, this.player.y - 58, t('can.end'), '#64748b', 15);
           this.canUntil = 0;
           this.canZones = [];
         }
@@ -3429,7 +3429,7 @@
       this.tryHitStop(HITSTOP_CAN_MS);
       this.camKick(Math.atan2(z.y - this.player.y, z.x - this.player.x), 8, 110);
       this.cameras.main.shake(110, 0.006);
-      this.showFloatText(z.x, z.y - 22, t('can.blast'), '#b45309', 18, { pop: true });
+      this.showFloatText(z.x, z.y - 56, t('can.blast'), '#b45309', 18, { pop: true });
       this.enemies.getChildren().slice().forEach((e) => {
         if (!e.active) return;
         if (Phaser.Math.Distance.Between(z.x, z.y, e.x, e.y) <= blastR) {
@@ -3755,7 +3755,7 @@
       if (bossTitle) bossTitle.textContent = t('hud.bossName');
       $('hud-boss-bar').classList.remove('hidden');
       $('hud-boss-bar').classList.remove('phase2');
-      this.showFloatText(this.player.x, this.player.y - 62, t(tier === 'mini' ? 'bt.miniBossAppear' : 'bt.bossAppear'), '#be123c', 22);
+      this.showFloatText(this.player.x, this.player.y - 76, t(tier === 'mini' ? 'bt.miniBossAppear' : 'bt.bossAppear'), '#be123c', 22);
       this.cameras.main.shake(300, 0.012);
       this.camKick(Math.atan2(y - this.player.y, x - this.player.x), 13, 170);
       this.cameras.main.flash(220, 255, 60, 120);
@@ -3975,7 +3975,7 @@
       persist();
       SFX.playEvolve();
       if (this.player) {
-        this.showFloatText(this.player.x, this.player.y - 54, t('rune.picked', { name: L(a) }), '#ffd400', 17);
+        this.showFloatText(this.player.x, this.player.y - 72, t('rune.picked', { name: L(a) }), '#ffd400', 17);
         this.cameras.main.flash(230, 255, 240, 150);
       }
       this.updateHUD();
@@ -4044,7 +4044,7 @@
       SFX.playEvolve();
       this.cameras.main.shake(190, 0.005);
       this.cameras.main.flash(220, 255, 230, 120);
-      if (this.player) this.showFloatText(this.player.x, this.player.y - 62, t('levelup.limitFloat', { n: this.limitBreak }), '#ffd400', 20);
+      if (this.player) this.showFloatText(this.player.x, this.player.y - 74, t('levelup.limitFloat', { n: this.limitBreak }), '#ffd400', 20);
       this.updateHUD();
     }
 
@@ -4577,7 +4577,7 @@
             this.paintAt(pd.x, pd.y, 120);
             SFX.playBoing();
             SFX.playPop();
-            this.showFloatText(pd.x, pd.y - 30, t('stage.bounce'), '#ff2a78', 17);
+            this.showFloatText(pd.x, pd.y - 42, t('stage.bounce'), '#ff2a78', 17);
             const ring = this.add.circle(pd.x, pd.y, pd.r, 0xffd400, 0.4).setDepth(9);
             this.tweens.add({ targets: ring, scale: 2, alpha: 0, duration: 340, onComplete: () => ring.destroy() });
           }
@@ -4613,7 +4613,7 @@
             this.cameras.main.flash(180, 180, 120, 255);
             this.cameras.main.shake(120, 0.005);
             SFX.playBoost();
-            this.showFloatText(other.x, other.y - 40, t('stage.warp'), '#a855f7', 18);
+            this.showFloatText(other.x, other.y - 52, t('stage.warp'), '#a855f7', 18);
             for (let k = 0; k < 10; k++) {
               const a = Math.random() * Math.PI * 2;
               const sp = this.add.circle(ox, oy, 5, 0xa855f7, 0.8).setDepth(15);
@@ -4986,7 +4986,7 @@
       this.dailyGranted = true;
       SFX.playFever();
       this.cameras.main.flash(320, 255, 240, 120);
-      if (this.player) this.showFloatText(this.player.x, this.player.y - 70, t('daily.clearedShort'), '#ffd400', 20);
+      if (this.player) this.showFloatText(this.player.x, this.player.y - 82, t('daily.clearedShort'), '#ffd400', 20);
       showToast(t('daily.cleared', { g: this.daily.reward.gems, c: this.daily.reward.coins }));
       this.updateHUD();
     }
@@ -5470,7 +5470,7 @@
           this.damageBreakablesNear(tx, ty, 100, (28 + this.weapons.popcorn * 10) * this.atkMult);
           this.fxRingDouble(tx, ty, 24, 0xffd400, { dur: 300, width: 4, scale: 3 });
           this.fxSpark(tx, ty, 0xfff3c4, 9, { speed: 220, life: 0.32, r: 5 });
-          this.showFloatText(tx, ty - 16, `🍿 ${t('bt.pop')}`, '#ff7a00', 18);
+          this.showFloatText(tx, ty - 28, `🍿 ${t('bt.pop')}`, '#ff7a00', 18);
           this.enemies.getChildren().forEach((e) => {
             if (Phaser.Math.Distance.Between(tx, ty, e.x, e.y) < 95) {
               this.damageEnemy(e, (28 + this.weapons.popcorn * 10) * this.atkMult, tx, ty, 90, evo);
@@ -5575,7 +5575,7 @@
       if (crit) {
         // v30: 크리티컬 팝업 — 골드, 진화 무기 히트는 무지개 + 더 큰 바운스
         const critCol = evo ? RAINBOW_COLS[(this.combo + this.kills) % RAINBOW_COLS.length] : '#ffd400';
-        this.showFloatText(e.x, e.y - 30, `${t('bt.crit')} ${val}!`, critCol, 25, { pop: true, big: true });
+        this.showFloatText(e.x, e.y - 62, `${t('bt.crit')} ${val}!`, critCol, 25, { pop: true, big: true });
         this.hitFlash(e.x, e.y, 62, evo ? 0xffffff : 0xffd400);
         this.fxSpark(e.x, e.y, 0xffd400, 9, { speed: 210, life: 0.34, r: 5, depth: 16 });
         if (evo) this.fxSpark(e.x, e.y, PALETTE[Math.floor(Math.random() * PALETTE.length)], 5, { speed: 240, life: 0.32, r: 4.5, depth: 16 });
@@ -5591,7 +5591,7 @@
         const isBig = val >= 45;
         const size = isBig ? (evo ? 21 : 19) : (evo ? 16 : 15);
         const color = isBig ? (evo ? '#b45309' : '#ff2a78') : (evo ? '#6d28d9' : '#1e1b4b');
-        this.showFloatText(e.x, e.y - 20, isBig ? `${val}!` : `${val}`, color, size, { pop: isBig });
+        this.showFloatText(e.x, isBig ? e.y - 38 : e.y - 24, isBig ? `${val}!` : `${val}`, color, size, { pop: isBig });
         if (isBig) {
           this.fxSpark(e.x, e.y, 0xff9ec4, 5, { speed: 130, life: 0.26, r: 4 });
           if (!this.lastShake || nowMs - this.lastShake > 150) {
@@ -5670,7 +5670,7 @@
       if (isElite) {
         const eliteGems = Math.round(3 * this.hyperReward);
         this.runGems += eliteGems;
-        this.showFloatText(e.x, e.y - 34, `👑 💎 +${eliteGems}`, '#a855f7', 16);
+        this.showFloatText(e.x, e.y - 44, `👑 💎 +${eliteGems}`, '#a855f7', 16);
         SFX.playBoom();
         this.cameras.main.shake(180, 0.007);
         this.dropGemBurst(e.x, e.y, 9, false);
@@ -5686,7 +5686,7 @@
         if (this.save.totalBossKills >= 3 && !this.save.secretsUnlocked.includes('sec_boss3')) {
           this.save.secretsUnlocked.push('sec_boss3');
           this.save.gems += 300;
-          this.showFloatText(e.x, e.y - 68, t('bt.secret'), '#9333ea', 18);
+          this.showFloatText(e.x, e.y - 78, t('bt.secret'), '#9333ea', 18);
         }
         $('hud-boss-bar').classList.add('hidden');
         $('hud-boss-bar').classList.remove('phase2');
@@ -5705,7 +5705,7 @@
           if (this.avatar && this.avatar.active) this.avatar.setScale(this.avatarBaseScale);
         });
         this.spawnChest(e.x, e.y);
-        this.showFloatText(e.x, e.y - 40, t('bt.bossKill', { g: bossGems }), '#ff2a78', 22, { pop: true, big: true });
+        this.showFloatText(e.x, e.y - 52, t('bt.bossKill', { g: bossGems }), '#ff2a78', 22, { pop: true, big: true });
         SFX.playBossKill();
         this.camKick(Math.atan2(e.y - this.player.y, e.x - this.player.x), 16, 220);
         this.cameras.main.shake(430, 0.016);
@@ -5772,7 +5772,7 @@
         this.runGems += bonus;
         this.save.coins += this.combo * 6;
         persist();
-        this.showFloatText(x, y - 46, t('combo.milestone', { n: this.combo }), '#ffd400', 20);
+        this.showFloatText(x, y - 56, t('combo.milestone', { n: this.combo }), '#ffd400', 20);
         this.cameras.main.flash(200, 255, 230, 130);
         SFX.playFever();
       }
@@ -5897,7 +5897,7 @@
       this.tryHitStop(55);
       SFX.playBossWarn();
       this.setExpr('hurt', 700);
-      this.showFloatText(b.x, b.y - 96, t('bt.phase2'), '#ff2a78', 24);
+      this.showFloatText(b.x, b.y - 106, t('bt.phase2'), '#ff2a78', 24);
       showWaveWarn(t('bt.phase2'));
       this.showBanner(t('bt.phase2'), t('wave.bossHard'));
       $('hud-boss-bar').classList.add('phase2');
@@ -5998,7 +5998,7 @@
       checkArcanaUnlocks();
       SFX.playEvolve();
       this.cameras.main.flash(420, 255, 245, 190);
-      this.showFloatText(this.player.x, this.player.y - 80, t('stage.clearBanner'), '#ffd400', 26);
+      this.showFloatText(this.player.x, this.player.y - 96, t('stage.clearBanner'), '#ffd400', 26);
       showToast(t('stage.clearToast', { g: gems }));
       const el = $('hud-stage-intro');
       if (el) {
@@ -6021,10 +6021,12 @@
       const st = this.stage;
       const perkLabel = t(`perk.${this.hero.id}`);
       const gi = L(st, 'gimmickName');
+      // v31.1: 2줄 슬림 배너 — 스테이지 + (기믹 · 영웅). 능력치 요약은 로비·영웅 화면에 그대로 남는다
+      const heroShort = L(this.hero).replace(/\s*[(（].*[)）]\s*$/, '');
+      el.title = `🦸 ${L(this.hero)} · ${perkLabel}`;
       el.innerHTML = `
         <div class="si-stage">${st.icon} Stage ${st.num} · ${L(st)}${this.endless ? ' · <b>∞ ENDLESS</b>' : ''}</div>
-        <div class="si-gimmick">${t('stage.gimmickTag', { name: gi })}</div>
-        <div class="si-perk">🦸 ${L(this.hero)} · ${perkLabel}</div>
+        <div class="si-gimmick">${t('stage.gimmickTag', { name: gi })} · 🦸 ${heroShort}</div>
       `;
       el.classList.remove('hidden');
       el.classList.add('show');
@@ -6139,7 +6141,7 @@
           this.hp = this.maxHp;
           this.drawHpBar();
           this.triggerFever();
-          this.showFloatText(this.player.x, this.player.y - 36, t('bt.revive'), '#ffd400', 18);
+          this.showFloatText(this.player.x, this.player.y - 56, t('bt.revive'), '#ffd400', 18);
           return;
         }
         this.hp = 0;
@@ -6156,27 +6158,54 @@
             fontFamily: 'Jua',
             fontSize: '16px',
             color: '#1e1b4b',
-            stroke: '#ffffff',
-            strokeThickness: 3,
+            stroke: '#1e1b4b',
+            strokeThickness: 4,
+            // v31.1: 밝은 물감·하늘 위에서도 글자가 묻히지 않게 짙은 드롭 섀도
+            shadow: { offsetX: 0, offsetY: 2, color: '#0b0a1f', blur: 2, fill: true, stroke: true },
           }).setOrigin(0.5).setDepth(20).setVisible(false).setActive(false);
           this._floatPool.push(obj);
         }
       }
       const o = this._floatPool.find((q) => !q.active);
       if (!o) return;
+      const pop = !!(opts && opts.pop);
+      const big = !!(opts && opts.big);
+      // v31.1: 밝은 글자(노랑·금색·흰색·분홍…)는 짙은 남색 외곽선(+굵게), 어두운 글자는 흰 외곽선
+      let lum = 33;
+      if (typeof color === 'string' && color.charAt(0) === '#' && color.length >= 7) {
+        lum = 0.299 * parseInt(color.slice(1, 3), 16) + 0.587 * parseInt(color.slice(3, 5), 16) + 0.114 * parseInt(color.slice(5, 7), 16);
+      }
+      const strokeCol = lum >= 96 ? '#1e1b4b' : '#ffffff';
+      const strokeW = big ? 5 : (pop ? 4 : 3);
+      const strokeMode = `${strokeCol}:${strokeW}`;
+      if (o._strokeMode !== strokeMode) {
+        o._strokeMode = strokeMode;
+        o.setStroke(strokeCol, strokeW);
+      }
       // v29: 색·크기는 바뀔 때만 스타일을 다시 쓴다 (setColor/setFontSize 각각이 텍스트 캔버스를 다시 굽는다)
       const fs = `${size}px`;
       if (o.style.color !== color) o.setColor(color);
       if (o.style.fontSize !== fs) o.setFontSize(fs);
       o.setText(msg);
+      // v31.1: 같은 순간 근처에 뜬 다른 팝업과 겹치면 위로 비켜 쌓는다 (최대 3칸 × 32px)
+      let sy = y;
+      const fpool = this._floatPool;
+      for (let tries = 0; tries < 3; tries++) {
+        let clash = false;
+        for (let i = 0; i < fpool.length; i++) {
+          const q = fpool[i];
+          if (!q.active || q === o) continue;
+          if (Math.abs(q.x - x) < 74 && Math.abs((q.fxY0 || q.y) - sy) < 32) { clash = true; break; }
+        }
+        if (!clash) break;
+        sy -= 32;
+      }
       // v24: 크리티컬·강타 숫자는 톡 튀는 팝업으로 (크기·색상 차등)
       // v29: tween 대신 updateFx에서 직접 이동·페이드·팝 스케일을 계산 (팝업당 tween 1~2개 제거)
-      const pop = !!(opts && opts.pop);
-      const big = !!(opts && opts.big);
-      o.setPosition(x, y).setAlpha(1).setScale(pop ? (big ? 0.5 : 0.55) : 1).setVisible(true).setActive(true);
+      o.setPosition(x, sy).setAlpha(1).setScale(pop ? (big ? 0.5 : 0.55) : 1).setVisible(true).setActive(true);
       o.fxAge = 0;
       o.fxLife = pop ? (big ? 0.72 : 0.62) : 0.48;
-      o.fxY0 = y;
+      o.fxY0 = sy;
       o.fxDist = pop ? (big ? 48 : 40) : 30;
       o.fxPop = pop ? (big ? 2 : 1) : 0;
     }
