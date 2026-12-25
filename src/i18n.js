@@ -10,6 +10,7 @@ window.I18N = (() => {
       'intro.sub': '💥 필드 오브젝트 · 🎰 잭팟 상자 · 💨 회피 대시!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 화면을 터치하면 메인 BGM과 함께 시작됩니다!',
+      'intro.hintMuted': '🔇 음소거 상태로 시작됩니다',
       'intro.lang': '🌐 EN',
 
       'lobby.profile': '아뜰리에 대장',
@@ -672,6 +673,7 @@ window.I18N = (() => {
       'intro.sub': '💥 Field objects · 🎰 Jackpot chests · 💨 Dash!',
       'intro.start': 'TOUCH TO START!',
       'intro.hint': '🔊 Tap the screen to start with the main theme!',
+      'intro.hintMuted': '🔇 Starts muted',
       'intro.lang': '🌐 한국어',
 
       'lobby.profile': 'Atelier Captain',
